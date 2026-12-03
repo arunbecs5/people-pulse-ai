@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #182230;
+  background: #f4f6fb;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+}
+
+.dark {
+  color: #f3f4f6;
+  background: #0b1020;
+}
+
+.hire-page {
+  background:
+    radial-gradient(900px 320px at 100% -10%, rgba(109, 94, 246, 0.1), transparent 55%),
+    radial-gradient(700px 240px at 0% 100%, rgba(56, 189, 248, 0.06), transparent 50%),
+    #f4f6fb;
+}
+
+.dark .hire-page {
+  background:
+    radial-gradient(900px 320px at 100% -10%, rgba(109, 94, 246, 0.18), transparent 55%),
+    #0b1020;
+}
+
+.topbar-gradient {
+  background: linear-gradient(90deg, #eef1f6 0%, #f7f8fc 46%, #eee9fd 100%);
+  border-bottom: 1px solid #e4e7f1;
+}
+
+.dark .topbar-gradient {
+  background: linear-gradient(90deg, #151b2c 0%, #1b2236 50%, #221b3d 100%);
+  border-bottom-color: #2c3448;
+}
+
+.sidebar-navy {
+  background: linear-gradient(180deg, #0b1224 0%, #10182d 100%);
+}
+
+.sidebar-navy .sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.sidebar-navy .sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-navy .sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 8px 0;
+}
+
+.sidebar-navy .sidebar-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.sidebar-navy:hover .sidebar-scroll {
+  scrollbar-color: #8b7cff rgba(255, 255, 255, 0.06);
+}
+
+.sidebar-navy:hover .sidebar-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+}
+
+.sidebar-navy:hover .sidebar-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #9a91ff 0%, #6d5ef6 55%, #5c4dff 100%);
+  box-shadow: 0 0 0 1px rgba(11, 18, 36, 0.35);
+}
+
+.sidebar-navy:hover .sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #b3acff 0%, #7b6dff 100%);
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid #e8ebf3;
+  box-shadow: 0 18px 50px rgba(24, 34, 48, 0.08);
+}
+
+.dark .glass {
+  background: rgba(21, 27, 44, 0.92);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f3f4f6;
+}
+
+.soft-banner {
+  background: linear-gradient(90deg, #f4f0ff 0%, #eef2ff 100%);
+  border: 1px solid #e0d9ff;
+}
+
+.pipeline-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.pipeline-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+
+.pipeline-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.pipeline-scroll:hover {
+  scrollbar-color: #8b7cff #eef1ff;
+}
+
+.pipeline-scroll:hover::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #9a91ff, #6d5ef6);
+}
+
+:focus-visible {
+  outline: 2px solid #5c4dff;
+  outline-offset: 2px;
+}

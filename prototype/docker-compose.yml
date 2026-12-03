@@ -1,0 +1,218 @@
+x-backend: &backend
+  restart: unless-stopped
+  environment: &backend-env
+    DATABASE_URL: postgresql://peoplepulse:${POSTGRES_PASSWORD:-change-me-db}@postgres:5432/peoplepulse
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: ${JWT_SECRET:-change-me-jwt-secret-use-a-long-random-string}
+    JWT_ISSUER: peoplepulse
+    FILE_SIGNING_SECRET: ${FILE_SIGNING_SECRET:-change-me-file-signing-secret}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@peoplepulse.local}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMeNow!123}
+    # Literal value so a host LLM_PROVIDER=mock cannot override .env.
+    LLM_PROVIDER: ollama
+    OLLAMA_BASE_URL: http://ollama:11434
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma3:4b}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+    EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-768}
+    QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+    QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+    QDRANT_COLLECTION: ${QDRANT_COLLECTION:-peoplepulse_knowledge}
+    UPLOAD_DIR: /data/uploads
+    GATEWAY_PUBLIC_URL: http://api-gateway:8080
+    IDENTITY_URL: http://identity-service:8000
+    ORGANIZATION_URL: http://organization-service:8000
+    EMPLOYEE_URL: http://employee-service:8000
+    ATTENDANCE_URL: http://attendance-service:8000
+    LEAVE_URL: http://leave-service:8000
+    SKILLS_URL: http://skills-service:8000
+    RECRUITMENT_URL: http://recruitment-service:8000
+    INTERVIEW_URL: http://interview-service:8000
+    ONBOARDING_URL: http://onboarding-service:8000
+    CLIENT_PROJECT_URL: http://client-project-service:8000
+    RESOURCE_URL: http://resource-management-service:8000
+    AI_URL: http://ai-orchestration-service:8000
+    KNOWLEDGE_URL: http://knowledge-service:8000
+    NOTIFICATION_URL: http://notification-service:8000
+    AUDIT_URL: http://audit-service:8000
+    CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+  volumes:
+    - uploads:/data/uploads
+  depends_on: &depends
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    flyway:
+      condition: service_completed_successfully
+
+# Groups (Docker Compose profiles):
+#   core is always started: postgres, redis, flyway, identity, organization,
+#   notification, audit, api-gateway, web
+#   employee — people master data, attendance, leave, skills
+#   hiring   — jobs, candidates, interviews, offers/onboarding, Ollama for JD drafts
+#   other    — delivery, knowledge, embeddings, extra models
+# Start a group: docker compose --profile hiring up -d
+# Full stack:    docker compose --profile all up -d
+
+services:
+  # --- core / platform (always on) ---
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: peoplepulse
+      POSTGRES_USER: peoplepulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-db}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U peoplepulse -d peoplepulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  flyway:
+    image: flyway/flyway:10
+    command: -url=jdbc:postgresql://postgres:5432/peoplepulse -user=peoplepulse -password=${POSTGRES_PASSWORD:-change-me-db} -connectRetries=40 migrate
+    volumes:
+      - ./database/migrations:/flyway/sql
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  identity-service:
+    <<: *backend
+    build: { context: ., dockerfile: services/identity-service/Dockerfile }
+  organization-service:
+    <<: *backend
+    build: { context: ., dockerfile: services/organization-service/Dockerfile }
+  notification-service:
+    <<: *backend
+    build: { context: ., dockerfile: services/notification-service/Dockerfile }
+  audit-service:
+    <<: *backend
+    build: { context: ., dockerfile: services/audit-service/Dockerfile }
+
+  api-gateway:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      <<: *backend-env
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      <<: *depends
+      identity-service:
+        condition: service_started
+      organization-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      audit-service:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+
+  # --- employee ---
+  employee-service:
+    <<: *backend
+    profiles: [employee, hiring, all]
+    build: { context: ., dockerfile: services/employee-service/Dockerfile }
+  attendance-service:
+    <<: *backend
+    profiles: [employee, all]
+    build: { context: ., dockerfile: services/attendance-service/Dockerfile }
+  leave-service:
+    <<: *backend
+    profiles: [employee, all]
+    build: { context: ., dockerfile: services/leave-service/Dockerfile }
+  skills-service:
+    <<: *backend
+    profiles: [employee, all]
+    build: { context: ., dockerfile: services/skills-service/Dockerfile }
+
+  # --- hiring ---
+  recruitment-service:
+    <<: *backend
+    profiles: [hiring, all]
+    build: { context: ., dockerfile: services/recruitment-service/Dockerfile }
+    depends_on:
+      <<: *depends
+      ollama:
+        condition: service_started
+  interview-service:
+    <<: *backend
+    profiles: [hiring, all]
+    build: { context: ., dockerfile: services/interview-service/Dockerfile }
+  onboarding-service:
+    <<: *backend
+    profiles: [hiring, all]
+    build: { context: ., dockerfile: services/onboarding-service/Dockerfile }
+
+  # --- other (delivery, knowledge, AI) ---
+  client-project-service:
+    <<: *backend
+    profiles: [other, all]
+    build: { context: ., dockerfile: services/client-project-service/Dockerfile }
+  resource-management-service:
+    <<: *backend
+    profiles: [other, all]
+    build: { context: ., dockerfile: services/resource-management-service/Dockerfile }
+  knowledge-service:
+    <<: *backend
+    profiles: [other, all]
+    build: { context: ., dockerfile: services/knowledge-service/Dockerfile }
+    depends_on:
+      <<: *depends
+      qdrant:
+        condition: service_started
+  ai-orchestration-service:
+    <<: *backend
+    profiles: [hiring, other, all]
+    build: { context: ., dockerfile: services/ai-orchestration-service/Dockerfile }
+    depends_on:
+      <<: *depends
+      ollama:
+        condition: service_started
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    profiles: [other, all]
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant:/qdrant/storage
+  ollama:
+    image: ollama/ollama:0.40.13
+    profiles: [hiring, other, all]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  postgres:
+  redis:
+  uploads:
+  qdrant:
+  ollama:

@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: peoplepulse
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - api-gateway:8080
+          - identity-service:8000
+          - employee-service:8000
+          - recruitment-service:8000
+          - ai-orchestration-service:8000
+          - knowledge-service:8000
