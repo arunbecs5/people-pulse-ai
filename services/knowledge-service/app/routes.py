@@ -384,6 +384,7 @@ async def query(body: QueryBody, request: Request, conn=Depends(connection), pri
                     request.app.state.settings,
                     system="Answer only from the retrieved passages. Cite document titles. If the answer is absent, say it was not found. Do not invent.",
                     user=f"Question: {body.question}\n\nPassages:\n{assembled}",
+                    num_predict=280,
                 )
                 answer = generated
                 llm_used = request.app.state.settings.llm_provider != "mock"

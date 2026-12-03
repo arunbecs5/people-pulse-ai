@@ -3,6 +3,7 @@ import os
 
 import uvicorn
 
+from peoplepulse_ai.provider import warmup_model
 from peoplepulse_common.domains import domain_dir, install_app_package, load_module, load_router
 from peoplepulse_common.factory import create_service
 
@@ -28,6 +29,14 @@ async def _training(app, stop: asyncio.Event) -> None:
             continue
 
 
+async def _warmup_llm(app, stop: asyncio.Event) -> None:
+    try:
+        await warmup_model(app.state.settings)
+    except Exception:
+        pass
+    await stop.wait()
+
+
 async def _knowledge(app, stop: asyncio.Event) -> None:
     while not stop.is_set():
         worked = False
@@ -46,7 +55,7 @@ app = create_service(
     "intelligence-service",
     [ai_router, platform_router, knowledge],
     outbox_schemas=["ai", "knowledge"],
-    backgrounds=[_training, _knowledge],
+    backgrounds=[_warmup_llm, _training, _knowledge],
 )
 
 if __name__ == "__main__":

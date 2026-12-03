@@ -315,6 +315,16 @@ def normalize_llm_reply(text: str, fallback: str) -> str:
     return cleaned[:4000]
 
 
+def skip_llm_narration(agent_code: str, tool_names: Iterable[str] | None = None) -> bool:
+    """Avoid a second model call when a tool already used the LLM or wrote the operator reply."""
+    names = set(tool_names or [])
+    if agent_code == "jd_generation" or "recruitment.draft_jd" in names:
+        return True
+    if "knowledge.search" in names:
+        return True
+    return False
+
+
 def compose_reply_text(agent: dict, message: str, facts: list[str]) -> str:
     name = agent.get("name") or "The agent"
     code = str(agent.get("code") or "")

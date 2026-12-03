@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from peoplepulse_ai.jd import JD_SECTION_SCHEMA, JD_SECTION_SYSTEM, apply_brief_to_markdown, normalize_jd_payload, parse_jd_brief, render_jd, template_jd
+from peoplepulse_ai.jd import JD_SECTION_SYSTEM, apply_brief_to_markdown, normalize_jd_payload, parse_jd_brief, render_jd, template_jd
 from peoplepulse_ai.provider import complete_json
 from peoplepulse_ai.resume_jobs import persist_parsed_resume
 from peoplepulse_ai.scoring import compute_match
@@ -305,16 +305,17 @@ async def _draft(settings, brief: dict, current_content_md: str | None = None):
         sections = template_jd(brief)
         return sections, {"provider": "mock", "model": "template", "source": "mock", "usage": None}
     try:
+        conversation = str(brief.get("context") or "")[-2000:]
+        current = (current_content_md or "")[-1800:]
         data, usage = await complete_json(
             settings,
             system=JD_SECTION_SYSTEM,
             user="Brief:\n"
             + str({key: value for key, value in brief.items() if key != "context"})
             + "\n\nConversation:\n"
-            + str(brief.get("context") or "")
-            + ("\n\nCurrent draft to revise:\n" + current_content_md if current_content_md else ""),
-            schema=JD_SECTION_SCHEMA,
-            num_predict=1200,
+            + conversation
+            + ("\n\nCurrent draft to revise:\n" + current if current else ""),
+            num_predict=640,
         )
         return normalize_jd_payload(data, brief), {"provider": "ollama", "model": getattr(settings, "ollama_model", "ollama"), "source": "ai", "usage": usage}
     except (AppError, ValueError, TypeError):

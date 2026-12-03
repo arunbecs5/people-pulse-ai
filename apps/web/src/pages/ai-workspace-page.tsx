@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { cell } from "../lib/demo";
 import { useSession } from "../stores/session";
-import { Badge, Button, Card, Field, PageHeader, inputClass } from "../components/ui";
+import { Badge, Button, Card, ChatLoadingBubble, Field, PageHeader, inputClass } from "../components/ui";
 import { MarkdownBody } from "../components/markdown";
 
 function suggestedPrompts(roles: string[]) {
@@ -47,6 +47,9 @@ export function AiWorkspace() {
   const [prompt, setPrompt] = useState(searchParams.get("prompt") || "Summarize the recruitment pipeline");
   const [history, setHistory] = useState<ChatItem[]>([]);
   const started = useRef(false);
+  const sending = useRef(false);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
   const selected = (agents.data || []).find((agent) => agent.code === agentCode);
   const mutation = useMutation({
     mutationFn: (message: string) => {
@@ -60,10 +63,7 @@ export function AiWorkspace() {
         }),
       });
     },
-    onSuccess: (data, message) => setHistory((current) => [...current, {
-      role: "user",
-      text: message,
-    }, {
+    onSuccess: (data) => setHistory((current) => [...current, {
       role: "agent",
       text: replyText(data),
       agent: String(data.agent || ""),
@@ -75,13 +75,26 @@ export function AiWorkspace() {
       status: String(data.status || ""),
     }]),
     onError: (error) => setHistory((current) => [...current, { role: "agent", text: error instanceof ApiError ? error.message : "The agent request failed", status: "failed" }]),
+    onSettled: () => {
+      sending.current = false;
+    },
   });
+  function send(message: string) {
+    const text = message.trim();
+    if (!text || mutation.isPending || sending.current) return;
+    sending.current = true;
+    setHistory((current) => [...current, { role: "user", text }]);
+    mutation.mutate(text);
+  }
   useEffect(() => {
     const initial = searchParams.get("prompt");
     if (!initial || started.current) return;
     started.current = true;
-    mutation.mutate(initial);
-  }, [searchParams, mutation]);
+    send(initial);
+  }, [searchParams]);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [history, mutation.isPending]);
   return (
     <section>
       <PageHeader title="AI Workspace" subtitle="The prompt picks the specialist agent unless you lock one. Replies are written in plain language from live tool results. Hiring, publishing, and allocations stay with people." />
@@ -102,8 +115,8 @@ export function AiWorkspace() {
             </Field>
           </div>
           {agentCode === "auto" ? <p className="mt-3 text-sm text-muted">The workspace classifies the question and runs the matching specialist, using that agent&apos;s tools and prompt.</p> : selected ? <p className="mt-3 text-sm text-muted">{cell(selected.description)}</p> : null}
-          <div className="mt-4 min-h-40 space-y-3">
-            {history.length === 0 && <p className="text-sm text-muted">Ask a question. Agents cannot hire, publish, or allocate on their own.</p>}
+          <div ref={threadRef} className="mt-4 min-h-40 max-h-[28rem] space-y-3 overflow-y-auto pr-1" aria-busy={mutation.isPending}>
+            {history.length === 0 && !mutation.isPending && <p className="text-sm text-muted">Ask a question. Agents cannot hire, publish, or allocate on their own.</p>}
             {history.map((item, index) => (
               <div key={index} className={`rounded-xl p-3 text-[15px] ${item.role === "user" ? "bg-soft" : "bg-canvas dark:bg-[#242337]"}`}>
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-muted">
@@ -136,14 +149,16 @@ export function AiWorkspace() {
                 ) : null}
               </div>
             ))}
+            {mutation.isPending ? <ChatLoadingBubble label="Running tools and the model" /> : null}
+            <div ref={bottomRef} />
           </div>
-          <form className="mt-3 flex gap-2" onSubmit={(event: FormEvent) => { event.preventDefault(); mutation.mutate(prompt); }}>
-            <input className={inputClass} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-            <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Running…" : "Send"}</Button>
+          <form className="mt-3 flex gap-2" onSubmit={(event: FormEvent) => { event.preventDefault(); send(prompt); }}>
+            <input className={inputClass} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={mutation.isPending} />
+            <Button type="submit" disabled={mutation.isPending || !prompt.trim()}>{mutation.isPending ? "Running…" : "Send"}</Button>
           </form>
           <div className="mt-3 flex flex-wrap gap-2">
             {suggestedPrompts(user?.roles || []).map((item) => (
-              <Button key={item} kind="secondary" onClick={() => { setPrompt(item); mutation.mutate(item); }}>{item}</Button>
+              <Button key={item} kind="secondary" disabled={mutation.isPending} onClick={() => { setPrompt(item); send(item); }}>{item}</Button>
             ))}
           </div>
         </div>

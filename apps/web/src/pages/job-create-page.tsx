@@ -1,9 +1,9 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Eye, Pencil, Sparkles } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { Badge, Button, Card, ErrorNote, Field, inputClass } from "../components/ui";
+import { Badge, Button, Card, ChatLoadingBubble, ErrorNote, Field, inputClass } from "../components/ui";
 import { Breadcrumb } from "../components/charts";
 import { MarkdownBody } from "../components/markdown";
 
@@ -98,6 +98,9 @@ export function JobCreate() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"preview" | "edit">("preview");
+  const threadRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const sending = useRef(false);
   const userMessages = useMemo(() => history.filter((item) => item.role === "user").map((item) => item.text), [history]);
 
   function applyDraft(payload: JdDraft | undefined, previous: Brief) {
@@ -113,47 +116,45 @@ export function JobCreate() {
 
   const chat = useMutation({
     mutationFn: async (message: string) => {
-      const conversation = [...userMessages, message].join("\n");
-      try {
-        const data = await api<Record<string, unknown>>("/api/v1/agents/execute", {
-          method: "POST",
-          body: JSON.stringify({
-            agent_code: "jd_generation",
-            message: `Help draft a job description from this conversation. Ask only for missing facts. Do not publish.\n\n${conversation}`,
-          }),
-        });
-        const embedded = data.jd_draft && typeof data.jd_draft === "object" ? data.jd_draft as JdDraft : null;
-        if (embedded?.content_md) {
-          return { reply: typeof data.reply === "string" ? data.reply : typeof data.text === "string" ? data.text : "", draft: embedded };
-        }
-        const preview = await requestPreview({ context: conversation, current_content_md: draft || undefined });
-        const reply = typeof data.reply === "string" ? data.reply : typeof data.text === "string" ? data.text : "";
-        return { reply, draft: preview };
-      } catch (err) {
-        const preview = await requestPreview({ context: conversation, current_content_md: draft || undefined });
-        if (preview.content_md) {
-          return { reply: "", draft: preview, fallback: true };
-        }
-        throw err;
-      }
+      const turns = userMessages[userMessages.length - 1] === message ? userMessages : [...userMessages, message];
+      const conversation = turns.join("\n");
+      const data = await api<Record<string, unknown>>("/api/v1/agents/execute", {
+        method: "POST",
+        body: JSON.stringify({
+          agent_code: "jd_generation",
+          message: `Help draft a job description from this conversation. Ask only for missing facts. Do not publish.\n\n${conversation}`,
+        }),
+      });
+      const embedded = data.jd_draft && typeof data.jd_draft === "object" ? data.jd_draft as JdDraft : null;
+      const reply = typeof data.reply === "string" ? data.reply : typeof data.text === "string" ? data.text : "";
+      return { reply, draft: embedded };
     },
-    onSuccess: (data, message) => {
-      const applied = applyDraft(data.draft, brief);
-      setHistory((current) => [...current, { role: "user", text: message }, { role: "agent", text: coachReply(applied.next, data.reply, applied.hasDraft) }]);
+    onSuccess: (data) => {
+      const applied = applyDraft(data.draft || undefined, brief);
+      setHistory((current) => [...current, { role: "agent", text: coachReply(applied.next, data.reply, applied.hasDraft) }]);
     },
-    onError: (err, message) => {
-      setHistory((current) => [...current, { role: "user", text: message }, { role: "agent", text: coachReply(brief, err instanceof ApiError ? err.message : "", false) }]);
+    onError: (err) => {
+      setHistory((current) => [...current, { role: "agent", text: coachReply(brief, err instanceof ApiError ? err.message : "", false) }]);
       setError(err instanceof ApiError ? err.message : "The JD agent could not draft from that prompt");
+    },
+    onSettled: () => {
+      sending.current = false;
     },
   });
 
   async function send(message: string) {
     const text = message.trim();
-    if (!text || chat.isPending) return;
+    if (!text || chat.isPending || sending.current) return;
+    sending.current = true;
     setPrompt("");
     setError("");
+    setHistory((current) => [...current, { role: "user", text }]);
     chat.mutate(text);
   }
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [history, chat.isPending]);
 
   async function refreshPreview() {
     if (busy) return;
@@ -257,24 +258,25 @@ export function JobCreate() {
               <p className="text-xs text-muted">Conversational draft · not a published job</p>
             </div>
           </div>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          <div ref={threadRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1" aria-busy={chat.isPending}>
             {history.map((item, index) => (
               <div key={index} className={`rounded-2xl px-4 py-3 text-[15px] leading-6 ${item.role === "user" ? "ml-8 bg-soft" : "mr-8 bg-[#F6F7FB] dark:bg-[#202B3A]"}`}>
                 <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-muted">{item.role === "user" ? "You" : "Agent"}</div>
                 <MarkdownBody markdown={item.text} />
               </div>
             ))}
-            {chat.isPending ? <p className="text-sm text-muted">Drafting a preview…</p> : null}
+            {chat.isPending ? <ChatLoadingBubble label="Drafting the job description" /> : null}
+            <div ref={bottomRef} />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {STARTERS.map((item) => (
-              <button key={item} type="button" className="rounded-full border border-line bg-white px-3 py-1.5 text-left text-xs font-semibold text-[#4B43C8] hover:bg-soft" onClick={() => void send(item)}>
+              <button key={item} type="button" disabled={chat.isPending} className="rounded-full border border-line bg-white px-3 py-1.5 text-left text-xs font-semibold text-[#4B43C8] hover:bg-soft disabled:opacity-50" onClick={() => void send(item)}>
                 {item}
               </button>
             ))}
           </div>
           <form className="mt-3 flex gap-2" onSubmit={onSubmit}>
-            <input className={inputClass} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the role, location, and skills…" />
+            <input className={inputClass} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the role, location, and skills…" disabled={chat.isPending} />
             <Button type="submit" disabled={chat.isPending || !prompt.trim()}>{chat.isPending ? "Sending…" : "Send"}</Button>
           </form>
         </Card>
@@ -297,10 +299,11 @@ export function JobCreate() {
                 </div>
               </div>
             </div>
+            {chat.isPending ? <p className="mt-3 text-xs font-semibold text-[#4B43C8]">Updating preview while the model runs…</p> : null}
             {draft ? (
               <>
                 {mode === "preview" ? (
-                  <div className="mt-4 max-h-[28rem] overflow-y-auto rounded-2xl border border-line bg-[#F8F7FF] p-4 dark:bg-[#171F2E]">
+                  <div className={`mt-4 max-h-[28rem] overflow-y-auto rounded-2xl border border-line bg-[#F8F7FF] p-4 dark:bg-[#171F2E] ${chat.isPending ? "opacity-60" : ""}`}>
                     <MarkdownBody markdown={draft} />
                   </div>
                 ) : (
@@ -313,6 +316,13 @@ export function JobCreate() {
                   {jobId ? <Link to={"/jobs/" + jobId}><Button>Open job</Button></Link> : null}
                 </div>
               </>
+            ) : chat.isPending ? (
+              <div className="mt-6 space-y-3 rounded-2xl border border-dashed border-line bg-soft px-4 py-8">
+                <div className="h-4 w-2/5 animate-pulse rounded bg-[#E4DFFF]" />
+                <div className="h-3 w-full animate-pulse rounded bg-[#EEE9FF]" />
+                <div className="h-3 w-11/12 animate-pulse rounded bg-[#EEE9FF]" />
+                <div className="h-3 w-4/5 animate-pulse rounded bg-[#EEE9FF]" />
+              </div>
             ) : (
               <p className="mt-6 rounded-2xl border border-dashed border-line bg-soft px-4 py-10 text-center text-sm text-muted">
                 Send a prompt on the left. A live JD preview will appear here.

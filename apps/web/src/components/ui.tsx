@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useState } from "react";
 
 export function Button({ children, onClick, kind = "primary", type = "button", disabled = false }: { children: ReactNode; onClick?: () => void; kind?: "primary" | "secondary" | "danger"; type?: "button" | "submit"; disabled?: boolean }) {
   const styles = kind === "primary"
@@ -122,6 +122,27 @@ export function DataTable({ rows, columns, emptyTitle = "Nothing here yet", empt
 
 export function Skeleton() {
   return <div className="h-28 animate-pulse rounded-2xl bg-white dark:bg-[#1B2432]" />;
+}
+
+export function ChatLoadingBubble({ label = "Thinking" }: { label?: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="mr-8 rounded-2xl bg-[#F6F7FB] px-4 py-3 dark:bg-[#202B3A]" role="status" aria-live="polite">
+      <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-muted">Agent</div>
+      <div className="flex items-center gap-3">
+        <span className="typing-dots" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        <span className="text-sm text-muted">{slow ? "Still generating — the local model is working…" : `${label}…`}</span>
+      </div>
+    </div>
+  );
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {

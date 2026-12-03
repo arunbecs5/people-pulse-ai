@@ -1,3 +1,4 @@
+import asyncio
 import time
 from uuid import UUID
 
@@ -11,9 +12,10 @@ from peoplepulse_ai.agents import (
     normalize_llm_reply,
     resolve_agent_code,
     select_tools,
+    skip_llm_narration,
 )
 from peoplepulse_ai.plans import interview_plan, leave_plan, regularization_plan, wants_interview_schedule, wants_leave_write, wants_regularization
-from peoplepulse_ai.provider import complete_text, provider_status
+from peoplepulse_ai.provider import complete_text, provider_snapshot
 from peoplepulse_common.errors import AppError, bad_request, forbidden, not_found
 from peoplepulse_sdk.contracts import ActionPlan
 
@@ -188,9 +190,9 @@ async def invoke_tool(ctx, agent, name: str, **kwargs):
     return output
 
 
-async def _narrate(settings, agent, message: str, facts: list[str], model_name: str | None) -> tuple[str, dict | None, bool]:
+async def _narrate(settings, agent, message: str, facts: list[str], model_name: str | None, skip_llm: bool = False) -> tuple[str, dict | None, bool]:
     composed = compose_reply_text(agent, message, facts)
-    if settings.llm_provider == "mock":
+    if skip_llm or settings.llm_provider == "mock":
         return composed, {"source": "composed"}, False
     try:
         text, usage = await complete_text(
@@ -202,6 +204,7 @@ async def _narrate(settings, agent, message: str, facts: list[str], model_name: 
             user=f"Question:\n{message}\n\nFacts from tools:\n" + "\n".join(f"- {line}" for line in facts),
             model=model_name or agent.get("model_name"),
             temperature=float(agent.get("temperature") or 0.2),
+            num_predict=360,
         )
         cleaned = normalize_llm_reply(text, composed)
         if cleaned == composed:
@@ -215,10 +218,11 @@ async def build_reply(ctx, agent, settings, model_name: str | None = None) -> tu
     names = select_tools(agent["code"], ctx["message"], agent["tool_allowlist"] or [], TOOLS.keys())
     facts: list[str] = []
     outputs: dict = {}
-    for name in names:
-        output = await invoke_tool(ctx, agent, name)
-        outputs[name] = output
-        facts.append(format_tool_output(name, output))
+    if names:
+        results = await asyncio.gather(*(invoke_tool(ctx, agent, name) for name in names))
+        for name, output in zip(names, results):
+            outputs[name] = output
+            facts.append(format_tool_output(name, output))
     if not facts:
         facts.append("This agent has no registered tools that match the question.")
     plan = None
@@ -243,7 +247,8 @@ async def build_reply(ctx, agent, settings, model_name: str | None = None) -> tu
     if plan and not ctx["principal"].has(plan.permission):
         facts.append("You do not have permission to submit that change.")
         plan = None
-    text, usage, llm_used = await _narrate(settings, agent, ctx["message"], facts, model_name)
+    skip_llm = skip_llm_narration(agent["code"], names)
+    text, usage, llm_used = await _narrate(settings, agent, ctx["message"], facts, model_name, skip_llm=skip_llm)
     return text[:4000], plan, usage, llm_used
 
 
@@ -274,6 +279,13 @@ async def execute(conn, principal, settings, message: str, agent_code: str | Non
     llm_used = False
     try:
         text, plan, usage, llm_used = await build_reply(ctx, agent, settings, model_name)
+        if not llm_used:
+            for item in ctx["logs"]:
+                output = item.get("output")
+                if item.get("status") == "ok" and isinstance(output, dict) and output.get("source") in {"ai", "llm", "ollama"}:
+                    llm_used = True
+                    usage = usage or {"source": output.get("source")}
+                    break
     except AppError as exc:
         text, status, error = exc.message, "failed", exc.message
     duration = int((time.perf_counter() - started) * 1000)
@@ -319,7 +331,7 @@ async def execute(conn, principal, settings, message: str, agent_code: str | Non
             )
             approval_id = approval["id"]
             await conn.execute("UPDATE ai.agent_execution_runs SET approval_id = $2, status = 'needs_confirmation' WHERE id = $1", run["id"], approval_id)
-    provider = await provider_status(settings)
+    provider = provider_snapshot(settings)
     payload = {
         "run_id": str(run["id"]),
         "agent": code,

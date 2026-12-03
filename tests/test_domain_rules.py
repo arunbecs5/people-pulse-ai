@@ -268,6 +268,15 @@ def test_qdrant_reports_unconfigured_without_pretending():
     assert "QDRANT_URL" in report["note"]
 
 
+def test_skip_llm_narration_when_a_tool_already_called_the_model():
+    from peoplepulse_ai.agents import skip_llm_narration
+
+    assert skip_llm_narration("jd_generation", ["recruitment.draft_jd"]) is True
+    assert skip_llm_narration("knowledge", ["knowledge.search"]) is True
+    assert skip_llm_narration("recruitment", ["recruitment.pipeline", "recruitment.jobs"]) is False
+    assert skip_llm_narration("leave", ["leave.balances"]) is False
+
+
 def test_agent_classifier_routes_workspace_prompts():
     from peoplepulse_ai.agents import classify, compose_reply_text, format_tool_output, resolve_agent_code, select_tools
 
