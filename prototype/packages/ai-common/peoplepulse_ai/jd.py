@@ -184,6 +184,155 @@ class JDSections(BaseModel):
     success_criteria: list[str] = Field(default_factory=list)
 
 
+JD_SECTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "about": {"type": "string"},
+        "responsibilities": {"type": "array", "items": {"type": "string"}},
+        "required_qualifications": {"type": "array", "items": {"type": "string"}},
+        "preferred_qualifications": {"type": "array", "items": {"type": "string"}},
+        "success_criteria": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "title",
+        "about",
+        "responsibilities",
+        "required_qualifications",
+        "preferred_qualifications",
+        "success_criteria",
+    ],
+}
+
+JD_SECTION_SYSTEM = """You write structured job descriptions as JSON only.
+Return exactly these keys: title, about, responsibilities, required_qualifications, preferred_qualifications, success_criteria.
+
+Style:
+- title: job title only, no markdown.
+- about: 2-3 sentences. Mention location and experience when given. No bullets.
+- responsibilities: 5-7 short bullets. Start each with a verb.
+- required_qualifications: 4-6 short bullets.
+- preferred_qualifications: 2-4 short bullets. Empty array if none.
+- success_criteria: 2-3 short bullets.
+- Each bullet is one line under 140 characters.
+- Do not invent compensation, benefits, or company slogans.
+- Do not put markdown headings, numbering, or the full JD inside a string.
+- Apply the latest conversation follow-up. Keep unchanged sections when a current draft is supplied.
+"""
+
+_ITEM_SPLIT = re.compile(r"(?:\n+|;\s+|(?:^|\n)\s*(?:\d+[\.\)]|[-*•])\s+)")
+_MARKDOWN_NOISE = re.compile(r"[#>*`]+")
+_SECTION_HEADING = re.compile(r"(?im)^#{1,3}\s+(.+)$")
+_SECTION_ALIASES = {
+    "about the role": "about",
+    "about": "about",
+    "overview": "about",
+    "key responsibilities": "responsibilities",
+    "responsibilities": "responsibilities",
+    "required qualifications and skills": "required_qualifications",
+    "required qualifications": "required_qualifications",
+    "required skills": "required_qualifications",
+    "qualifications": "required_qualifications",
+    "preferred skills": "preferred_qualifications",
+    "preferred qualifications": "preferred_qualifications",
+    "what success looks like": "success_criteria",
+    "success criteria": "success_criteria",
+    "success": "success_criteria",
+}
+
+
+def _clean_item(text: str) -> str:
+    item = re.sub(r"^\s*(?:\d+[\.\)]|[-*•])\s*", "", (text or "").strip())
+    item = re.sub(r"\*\*(.+?)\*\*", r"\1", item)
+    item = _MARKDOWN_NOISE.sub("", item)
+    item = re.sub(r"\s{2,}", " ", item).strip(" -")
+    return item[:240]
+
+
+def coerce_items(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        return [item for part in value.values() for item in coerce_items(part)]
+    if isinstance(value, list):
+        return [item for part in value for item in coerce_items(part)]
+    text = str(value).strip()
+    if not text:
+        return []
+    if "\n" in text or ";" in text or re.search(r"(?:^|\n)\s*(?:\d+[\.\)]|[-*•])\s+", text):
+        return [cleaned for part in _ITEM_SPLIT.split(text) if (cleaned := _clean_item(part))]
+    cleaned = _clean_item(text)
+    return [cleaned] if cleaned else []
+
+
+def _plain_about(text: str, fallback: str) -> str:
+    cleaned = re.sub(r"(?m)^#{1,3}\s+.*$", " ", text or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) < 40:
+        return fallback
+    return cleaned[:800]
+
+
+def sections_from_markdown(markdown: str) -> dict:
+    found: dict = {"title": "", "about": "", "responsibilities": [], "required_qualifications": [], "preferred_qualifications": [], "success_criteria": []}
+    current = "about"
+    buffer: list[str] = []
+    for raw in (markdown or "").splitlines():
+        heading = _SECTION_HEADING.match(raw)
+        if heading:
+            _flush_section(found, current, buffer)
+            buffer = []
+            label = heading.group(1).strip().lower()
+            if raw.startswith("# ") and not found["title"]:
+                found["title"] = _clean_item(heading.group(1))
+                current = "about"
+                continue
+            current = _SECTION_ALIASES.get(label, current)
+            continue
+        buffer.append(raw)
+    _flush_section(found, current, buffer)
+    return found
+
+
+def _flush_section(found: dict, current: str, buffer: list[str]) -> None:
+    text = "\n".join(buffer).strip()
+    if not text:
+        return
+    if current == "about":
+        found["about"] = (found.get("about") or "") + (" " if found.get("about") else "") + _plain_about(text, text)
+        return
+    found[current] = list(found.get(current) or []) + coerce_items(text)
+
+
+def normalize_jd_payload(data: dict | None, brief: dict) -> JDSections:
+    fallback = template_jd(brief)
+    payload = dict(data or {})
+    if isinstance(payload.get("content_md"), str) and payload["content_md"].strip():
+        parsed = sections_from_markdown(payload["content_md"])
+        for key, value in parsed.items():
+            payload.setdefault(key, value)
+    about_text = str(payload.get("about") or "")
+    if "## " in about_text or about_text.lstrip().startswith("# "):
+        parsed = sections_from_markdown(about_text)
+        for key, value in parsed.items():
+            if value and not payload.get(key):
+                payload[key] = value
+    title = _clean_item(str(payload.get("title") or brief.get("title") or fallback.title)) or fallback.title
+    about = _plain_about(str(payload.get("about") or ""), fallback.about)
+    responsibilities = coerce_items(payload.get("responsibilities")) or list(fallback.responsibilities)
+    required = coerce_items(payload.get("required_qualifications")) or list(fallback.required_qualifications)
+    preferred = coerce_items(payload.get("preferred_qualifications")) or list(fallback.preferred_qualifications)
+    success = coerce_items(payload.get("success_criteria")) or list(fallback.success_criteria)
+    return JDSections(
+        title=title,
+        about=about,
+        responsibilities=responsibilities[:8],
+        required_qualifications=required[:8],
+        preferred_qualifications=preferred[:6],
+        success_criteria=success[:4],
+    )
+
+
 def template_jd(brief: dict) -> JDSections:
     skills = [item.strip() for item in str(brief.get("required_skills") or "").split(",") if item.strip()]
     preferred = [item.strip() for item in str(brief.get("preferred_skills") or "").split(",") if item.strip()]

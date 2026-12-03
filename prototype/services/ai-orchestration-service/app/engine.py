@@ -4,9 +4,11 @@ from uuid import UUID
 import httpx
 
 from peoplepulse_ai.agents import (
+    REPLY_MARKDOWN_STYLE,
     compose_reply_text,
     extract_skill,
     format_tool_output,
+    normalize_llm_reply,
     resolve_agent_code,
     select_tools,
 )
@@ -194,15 +196,17 @@ async def _narrate(settings, agent, message: str, facts: list[str], model_name: 
         text, usage = await complete_text(
             settings,
             system=(agent.get("system_prompt") or "You are a PeoplePulse assistant.")
-            + "\nRespond in natural language for an HR operator. Use only the supplied facts. Never dump JSON, Python objects, or raw API payloads. If facts are missing, say so. Do not hire, publish, allocate, or change records.",
+            + "\n"
+            + REPLY_MARKDOWN_STYLE
+            + "\nUse only the supplied facts. If facts are missing, say so in Details.",
             user=f"Question:\n{message}\n\nFacts from tools:\n" + "\n".join(f"- {line}" for line in facts),
             model=model_name or agent.get("model_name"),
             temperature=float(agent.get("temperature") or 0.2),
         )
-        cleaned = (text or "").strip()
-        if not cleaned or cleaned.startswith("[LABELED TEMPLATE"):
+        cleaned = normalize_llm_reply(text, composed)
+        if cleaned == composed:
             return composed, usage, False
-        return cleaned[:4000], usage, True
+        return cleaned, usage, True
     except AppError:
         return composed, None, False
 

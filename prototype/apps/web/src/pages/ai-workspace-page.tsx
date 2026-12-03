@@ -5,6 +5,7 @@ import { api, ApiError } from "../lib/api";
 import { cell } from "../lib/demo";
 import { useSession } from "../stores/session";
 import { Badge, Button, Card, Field, PageHeader, inputClass } from "../components/ui";
+import { MarkdownBody } from "../components/markdown";
 
 function suggestedPrompts(roles: string[]) {
   if (roles.includes("employee") && !roles.some((role) => ["manager", "hr", "recruiter", "super_admin", "admin"].includes(role))) {
@@ -109,7 +110,7 @@ export function AiWorkspace() {
                   <span>{item.role === "user" ? "You" : item.agent_name || "Agent"}</span>
                   {item.role === "agent" && item.agent ? <Badge>{item.auto_routed ? `Routed · ${item.agent.replaceAll("_", " ")}` : item.agent.replaceAll("_", " ")}</Badge> : null}
                 </div>
-                <p className="whitespace-pre-wrap font-sans leading-6">{item.text}</p>
+                <MarkdownBody markdown={item.text} />
                 {Array.isArray(item.tools) && item.tools.length > 0 && (
                   <div className="mt-3 space-y-1 text-sm">
                     <b>Tool execution</b>

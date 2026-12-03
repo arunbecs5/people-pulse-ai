@@ -6,6 +6,7 @@ import { cell } from "../lib/demo";
 import { can } from "../lib/rbac";
 import { useSession } from "../stores/session";
 import { Button, Card, DataTable, ErrorNote, PageHeader, Tabs, inputClass } from "../components/ui";
+import { MarkdownBody } from "../components/markdown";
 import { Breadcrumb, PipelineBoard, PipelineCard } from "../components/charts";
 import { Status } from "../components/status-badge";
 import { QueryState } from "../components/query-state";
@@ -104,7 +105,12 @@ export function JobDetail() {
             ) : null}
             {tab === "jd" ? (
               <form onSubmit={saveJd} className="space-y-3">
-                <textarea className={inputClass} rows={16} defaultValue={String(job.content_md || "")} onChange={(event) => setDraft(event.target.value)} />
+                {job.content_md ? (
+                  <div className="rounded-2xl border border-line bg-[#F8F7FF] p-4 dark:bg-[#171F2E]">
+                    <MarkdownBody markdown={String(draft || job.content_md)} />
+                  </div>
+                ) : null}
+                <textarea className={inputClass} rows={12} defaultValue={String(job.content_md || "")} onChange={(event) => setDraft(event.target.value)} />
                 <p className="text-xs text-muted">AI drafts stay editable. Saving does not publish the role.</p>
                 {can(user, "recruitment.job.update") ? <Button type="submit">Save draft</Button> : null}
               </form>

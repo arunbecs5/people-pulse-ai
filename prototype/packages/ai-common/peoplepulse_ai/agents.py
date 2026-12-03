@@ -288,6 +288,33 @@ def format_tool_output(name: str, output: Any) -> str:
     return f"{name.replace('.', ' ')} returned {len(rows)} records."
 
 
+REPLY_MARKDOWN_STYLE = """Write the operator-facing reply in markdown using this exact outline:
+
+## Answer
+One or two sentences.
+
+## Details
+- Short bullets taken only from the supplied facts
+- One fact per bullet, one line each
+
+## Note
+One sentence about what you will not do (publish, hire, allocate, or change records).
+
+Do not dump JSON, Python objects, or API payloads. Do not invent people, dates, or scores. Do not use tables.
+"""
+
+
+def normalize_llm_reply(text: str, fallback: str) -> str:
+    cleaned = (text or "").strip()
+    cleaned = re.sub(r"^```(?:markdown|md)?\s*", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    if not cleaned or cleaned.startswith("[LABELED TEMPLATE") or cleaned[:1] in "{[":
+        return fallback
+    if len(cleaned) < 20:
+        return fallback
+    return cleaned[:4000]
+
+
 def compose_reply_text(agent: dict, message: str, facts: list[str]) -> str:
     name = agent.get("name") or "The agent"
     code = str(agent.get("code") or "")
@@ -299,12 +326,6 @@ def compose_reply_text(agent: dict, message: str, facts: list[str]) -> str:
     ]
     if not usable:
         usable = [fact.strip() for fact in facts if fact and "could not run" not in fact]
-    if not usable:
-        body = "I could not load live records for this question with the tools available to this agent."
-        if failed:
-            body += " " + failed[0]
-    else:
-        body = " ".join(usable)
     intro = f"{name} reviewed the live records for your question."
     if "pipeline" in (message or "").lower() and code == "recruitment":
         intro = "Here is the live recruitment snapshot."
@@ -318,5 +339,12 @@ def compose_reply_text(agent: dict, message: str, facts: list[str]) -> str:
         intro = "Here is the team view from your scope."
     elif code == "jd_generation":
         intro = "I applied your latest prompt to the job description."
+    if not usable:
+        details = ["I could not load live records for this question with the tools available to this agent."]
+        if failed:
+            details.append(failed[0])
+    else:
+        details = usable
     guard = GUARDRAILS.get(code, "Writes stay on the domain screens.")
-    return f"{intro} {body} {guard}".strip()
+    bullets = "\n".join(f"- {item}" for item in details)
+    return f"## Answer\n{intro}\n\n## Details\n{bullets}\n\n## Note\n{guard}".strip()

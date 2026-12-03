@@ -102,6 +102,33 @@ def test_jd_template_is_labeled_and_contains_the_role():
     assert "human interview" in text.lower()
 
 
+def test_normalize_jd_payload_coerces_messy_llm_output():
+    from peoplepulse_ai.jd import normalize_jd_payload
+
+    brief = {"title": "Backend Engineer", "department": "Engineering", "location": "Hyderabad / Hybrid", "required_skills": "Python, SQL"}
+    sections = normalize_jd_payload(
+        {
+            "title": "# Backend Engineer",
+            "about": "We need a strong engineer in Hyderabad.",
+            "responsibilities": "1. Build APIs\n2. Review pull requests\n- Mentor juniors",
+            "required_qualifications": "Python; SQL",
+            "preferred_qualifications": "",
+            "success_criteria": None,
+        },
+        brief,
+    )
+    assert sections.title == "Backend Engineer"
+    assert "Hyderabad" in sections.about
+    assert "Build APIs" in sections.responsibilities
+    assert "Review pull requests" in sections.responsibilities
+    assert "Python" in sections.required_qualifications
+    assert sections.success_criteria
+    rendered = render_jd(sections, brief)
+    assert rendered.startswith("# Backend Engineer")
+    assert "## Key responsibilities" in rendered
+    assert "## Required qualifications and skills" in rendered
+
+
 def test_parse_jd_brief_from_conversation_starters():
     backend = parse_jd_brief("Need a Senior Backend Engineer in Bengaluru, hybrid, 6+ years, Python FastAPI PostgreSQL Kafka.")
     assert backend["title"] == "Senior Backend Engineer"
@@ -246,6 +273,9 @@ def test_agent_classifier_routes_workspace_prompts():
     text = format_tool_output("recruitment.pipeline", [{"stage": "technical", "total": 3}, {"stage": "offer", "total": 1}])
     assert "technical" in text and "{" not in text
     reply = compose_reply_text({"code": "recruitment", "name": "Recruitment Agent"}, "Summarize the recruitment pipeline", [text])
+    assert "## Answer" in reply
+    assert "## Details" in reply
+    assert "## Note" in reply
     assert "hiring decisions" in reply.lower()
     assert "technical" in reply
 

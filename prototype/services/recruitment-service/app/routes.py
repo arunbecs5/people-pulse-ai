@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from peoplepulse_ai.jd import JDSections, apply_brief_to_markdown, parse_jd_brief, render_jd, template_jd
+from peoplepulse_ai.jd import JD_SECTION_SCHEMA, JD_SECTION_SYSTEM, apply_brief_to_markdown, normalize_jd_payload, parse_jd_brief, render_jd, template_jd
 from peoplepulse_ai.provider import complete_json
 from peoplepulse_ai.resume_jobs import persist_parsed_resume
 from peoplepulse_ai.scoring import compute_match
@@ -307,14 +307,16 @@ async def _draft(settings, brief: dict, current_content_md: str | None = None):
     try:
         data, usage = await complete_json(
             settings,
-            system="You write and revise job descriptions. Apply the latest conversation follow-up to the brief. Return JSON with keys title, about, responsibilities, required_qualifications, preferred_qualifications, success_criteria. List values are arrays of strings. Do not invent compensation. Keep unchanged sections when a current draft is supplied.",
+            system=JD_SECTION_SYSTEM,
             user="Brief:\n"
             + str({key: value for key, value in brief.items() if key != "context"})
             + "\n\nConversation:\n"
             + str(brief.get("context") or "")
             + ("\n\nCurrent draft to revise:\n" + current_content_md if current_content_md else ""),
+            schema=JD_SECTION_SCHEMA,
+            num_predict=1200,
         )
-        return JDSections.model_validate(data), {"provider": "ollama", "model": getattr(settings, "ollama_model", "ollama"), "source": "ai", "usage": usage}
+        return normalize_jd_payload(data, brief), {"provider": "ollama", "model": getattr(settings, "ollama_model", "ollama"), "source": "ai", "usage": usage}
     except (AppError, ValueError, TypeError):
         sections = template_jd(brief)
         return sections, {"provider": "template", "model": "template", "source": "template", "usage": None}

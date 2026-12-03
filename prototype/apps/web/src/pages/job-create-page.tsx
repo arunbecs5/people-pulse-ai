@@ -5,6 +5,7 @@ import { Eye, Pencil, Sparkles } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { Badge, Button, Card, ErrorNote, Field, inputClass } from "../components/ui";
 import { Breadcrumb } from "../components/charts";
+import { MarkdownBody } from "../components/markdown";
 
 type ChatItem = { role: "user" | "agent"; text: string };
 
@@ -63,7 +64,7 @@ function coachReply(brief: Brief, agentText: string, hasDraft: boolean) {
   const weak = /no registered tools|did not return a reply|the agent request failed/i.test(agentText);
   if (!weak && agentText.trim()) return agentText;
   if (hasDraft && brief.title) {
-    return `Draft preview is ready for ${brief.title}. Review it on the right, switch to Edit if you want to change wording, then save it as a requisition. I will not publish from chat.`;
+    return `## Answer\nDraft preview is ready for **${brief.title}**.\n\n## Details\n- Review the structured JD on the right\n- Switch to Edit if you want to change wording\n- Save it as a requisition when you are happy\n\n## Note\nI will not publish from chat.`;
   }
   const missing = [];
   if (!brief.title) missing.push("the job title");
@@ -71,44 +72,9 @@ function coachReply(brief: Brief, agentText: string, hasDraft: boolean) {
   if (!brief.required_skills) missing.push("must-have skills");
   if (!brief.experience) missing.push("years of experience");
   if (missing.length) {
-    return `I captured what I could from the conversation. I still need ${missing.join(", ")} before drafting. I will not publish the requisition.`;
+    return `## Answer\nI captured what I could from the conversation.\n\n## Details\n${missing.map((item) => `- Still need ${item}`).join("\n")}\n\n## Note\nI will not publish the requisition.`;
   }
-  return `I have ${brief.title}. The preview is on the right. It stays a draft until HR approves it.`;
-}
-
-function renderInline(text: string) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
-    }
-    return <span key={index}>{part}</span>;
-  });
-}
-
-function MarkdownPreview({ markdown }: { markdown: string }) {
-  const lines = markdown.split("\n");
-  return (
-    <div className="space-y-2 text-[14.5px] leading-6 text-ink">
-      {lines.map((line, index) => {
-        if (line.startsWith("# ")) {
-          return <h2 key={index} className="text-[1.35rem] font-extrabold tracking-tight">{line.slice(2)}</h2>;
-        }
-        if (line.startsWith("## ")) {
-          return <h3 key={index} className="pt-3 text-[11px] font-bold uppercase tracking-[0.14em] text-[#5C4DFF]">{line.slice(3)}</h3>;
-        }
-        if (line.startsWith("- ")) {
-          return (
-            <div key={index} className="flex gap-2 pl-1">
-              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#6D5EF6]" />
-              <span>{renderInline(line.slice(2))}</span>
-            </div>
-          );
-        }
-        if (!line.trim()) return <div key={index} className="h-1" />;
-        return <p key={index}>{renderInline(line)}</p>;
-      })}
-    </div>
-  );
+  return `## Answer\nI have **${brief.title}**.\n\n## Details\n- The preview is on the right\n- It stays a draft until HR approves it\n\n## Note\nI will not publish from chat.`;
 }
 
 async function requestPreview(payload: Record<string, unknown>) {
@@ -123,7 +89,7 @@ export function JobCreate() {
   const [prompt, setPrompt] = useState("");
   const [history, setHistory] = useState<ChatItem[]>([{
     role: "agent",
-    text: "Tell me the role, location, experience, and must-have skills. I will draft a job description and show a preview on the right. I will not publish the requisition.",
+    text: "## Answer\nTell me the role, location, experience, and must-have skills.\n\n## Details\n- I will draft a structured job description\n- The preview appears on the right with the same section styles\n\n## Note\nI will not publish the requisition.",
   }]);
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
   const [draft, setDraft] = useState("");
@@ -295,7 +261,7 @@ export function JobCreate() {
             {history.map((item, index) => (
               <div key={index} className={`rounded-2xl px-4 py-3 text-[15px] leading-6 ${item.role === "user" ? "ml-8 bg-soft" : "mr-8 bg-[#F6F7FB] dark:bg-[#202B3A]"}`}>
                 <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-muted">{item.role === "user" ? "You" : "Agent"}</div>
-                <p className="whitespace-pre-wrap">{item.text}</p>
+                <MarkdownBody markdown={item.text} />
               </div>
             ))}
             {chat.isPending ? <p className="text-sm text-muted">Drafting a preview…</p> : null}
@@ -335,7 +301,7 @@ export function JobCreate() {
               <>
                 {mode === "preview" ? (
                   <div className="mt-4 max-h-[28rem] overflow-y-auto rounded-2xl border border-line bg-[#F8F7FF] p-4 dark:bg-[#171F2E]">
-                    <MarkdownPreview markdown={draft} />
+                    <MarkdownBody markdown={draft} />
                   </div>
                 ) : (
                   <textarea className={`${inputClass} mt-4 font-mono text-[13px]`} rows={16} value={draft} onChange={(event) => setDraft(event.target.value)} />
