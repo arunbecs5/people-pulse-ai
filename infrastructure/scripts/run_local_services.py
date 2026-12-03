@@ -1,4 +1,4 @@
-"""Start domain services on the ports from peoplepulse_common.settings."""
+"""Start grouped domain services on the ports from peoplepulse_common.settings."""
 
 from __future__ import annotations
 
@@ -15,21 +15,11 @@ PACKAGES = [
 ]
 
 SERVICES = [
-    ("identity-service", 8001),
-    ("organization-service", 8002),
-    ("employee-service", 8003),
-    ("attendance-service", 8004),
-    ("leave-service", 8005),
-    ("skills-service", 8006),
-    ("recruitment-service", 8007),
-    ("interview-service", 8008),
-    ("onboarding-service", 8009),
-    ("client-project-service", 8010),
-    ("resource-management-service", 8011),
-    ("ai-orchestration-service", 8012),
-    ("knowledge-service", 8013),
-    ("notification-service", 8014),
-    ("audit-service", 8015),
+    ("platform-service", 8001),
+    ("people-service", 8003),
+    ("hiring-service", 8007),
+    ("delivery-service", 8010),
+    ("intelligence-service", 8012),
     ("api-gateway", 8080),
 ]
 
@@ -50,25 +40,26 @@ def main() -> None:
     env.setdefault("ADMIN_PASSWORD", "ChangeMeNow!123")
     env.setdefault("LLM_PROVIDER", "mock")
     env.setdefault("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080")
-    names = {
-        "IDENTITY_URL": "http://localhost:8001",
-        "ORGANIZATION_URL": "http://localhost:8002",
-        "EMPLOYEE_URL": "http://localhost:8003",
-        "ATTENDANCE_URL": "http://localhost:8004",
-        "LEAVE_URL": "http://localhost:8005",
-        "SKILLS_URL": "http://localhost:8006",
-        "RECRUITMENT_URL": "http://localhost:8007",
-        "INTERVIEW_URL": "http://localhost:8008",
-        "ONBOARDING_URL": "http://localhost:8009",
-        "CLIENT_PROJECT_URL": "http://localhost:8010",
-        "RESOURCE_URL": "http://localhost:8011",
-        "AI_URL": "http://localhost:8012",
-        "KNOWLEDGE_URL": "http://localhost:8013",
-        "NOTIFICATION_URL": "http://localhost:8014",
-        "AUDIT_URL": "http://localhost:8015",
-        "GATEWAY_PUBLIC_URL": "http://localhost:8080",
-    }
-    env.update(names)
+    env.update(
+        {
+            "IDENTITY_URL": "http://localhost:8001",
+            "ORGANIZATION_URL": "http://localhost:8001",
+            "NOTIFICATION_URL": "http://localhost:8001",
+            "AUDIT_URL": "http://localhost:8001",
+            "EMPLOYEE_URL": "http://localhost:8003",
+            "ATTENDANCE_URL": "http://localhost:8003",
+            "LEAVE_URL": "http://localhost:8003",
+            "SKILLS_URL": "http://localhost:8003",
+            "RECRUITMENT_URL": "http://localhost:8007",
+            "INTERVIEW_URL": "http://localhost:8007",
+            "ONBOARDING_URL": "http://localhost:8007",
+            "CLIENT_PROJECT_URL": "http://localhost:8010",
+            "RESOURCE_URL": "http://localhost:8010",
+            "AI_URL": "http://localhost:8012",
+            "KNOWLEDGE_URL": "http://localhost:8012",
+            "GATEWAY_PUBLIC_URL": "http://localhost:8080",
+        }
+    )
     log_dir = ROOT / "infrastructure" / "scripts" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     for name, port in SERVICES:
@@ -78,14 +69,15 @@ def main() -> None:
         log = open(log_dir / f"{name}.log", "w", encoding="utf-8")
         child_env = env.copy()
         child_env["PORT"] = str(port)
-        child_env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "services" / name), env["PYTHONPATH"]])
-        subprocess.Popen(
-            [sys.executable, "-m", "app.main"],
-            cwd=ROOT / "services" / name,
-            env=child_env,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
+        entry = ROOT / "services" / name / "main.py"
+        if name == "api-gateway":
+            child_env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "services" / name), env["PYTHONPATH"]])
+            command = [sys.executable, "-m", "app.main"]
+            cwd = ROOT / "services" / name
+        else:
+            command = [sys.executable, str(entry)]
+            cwd = ROOT
+        subprocess.Popen(command, cwd=cwd, env=child_env, stdout=log, stderr=subprocess.STDOUT)
         print(f"start {name} :{port}")
 
 

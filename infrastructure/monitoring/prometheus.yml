@@ -6,8 +6,7 @@ scrape_configs:
     static_configs:
       - targets:
           - api-gateway:8080
-          - identity-service:8000
-          - employee-service:8000
-          - recruitment-service:8000
-          - ai-orchestration-service:8000
-          - knowledge-service:8000
+          - platform-service:8000
+          - people-service:8000
+          - hiring-service:8000
+          - intelligence-service:8000

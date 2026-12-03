@@ -95,6 +95,15 @@ def test_match_score_is_not_a_decision_and_weights_must_sum_to_one():
         normalize_weights({"required_skills": 0.9, "relevant_experience": 0.9, "jd_alignment": 0.2, "domain_experience": 0.1, "certifications_education": 0.1})
 
 
+def test_grouped_people_domain_loads_attendance_routes():
+    from peoplepulse_common.domains import domain_dir, load_router
+
+    assert (domain_dir("attendance") / "routes.py").exists()
+    router = load_router("attendance")
+    paths = [getattr(route, "path", "") for route in router.routes]
+    assert any("attendance" in path for path in paths)
+
+
 def test_jd_template_is_labeled_and_contains_the_role():
     sections = template_jd({"title": "Backend Engineer", "department": "Engineering", "required_skills": "Python, SQL"})
     text = render_jd(sections, {"title": "Backend Engineer", "department": "Engineering"})

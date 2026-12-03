@@ -28,6 +28,7 @@ def create_service(
     outbox_schema: str | None = None,
     outbox_schemas: list[str] | None = None,
     background: Callable[[FastAPI, object], Awaitable[None]] | None = None,
+    backgrounds: list[Callable[[FastAPI, object], Awaitable[None]]] | None = None,
 ) -> FastAPI:
     settings = get_settings()
     settings.service_name = service_name
@@ -47,8 +48,11 @@ def create_service(
             tasks.append(__import__("asyncio").create_task(publish_loop(pool, schema, settings.redis_url, stop)))
         if startup:
             await startup(app)
+        workers = list(backgrounds or [])
         if background:
-            tasks.append(__import__("asyncio").create_task(background(app, stop)))
+            workers.append(background)
+        for worker in workers:
+            tasks.append(__import__("asyncio").create_task(worker(app, stop)))
         yield
         stop.set()
         for task in tasks:

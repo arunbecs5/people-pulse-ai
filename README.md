@@ -1,131 +1,104 @@
 # PeoplePulse
 
-PeoplePulse is a working HRMS, talent-acquisition, resource-management, and AI-agent prototype. Recruiters, HR, managers, and employees use one HireAI-styled web app. Domain APIs stay behind a gateway. Agents use the signed-in user's token and never hire, publish, or allocate on their own.
+PeoplePulse is a working HRMS, recruitment, resource management, and AI-agent platform. The HireAI / Xooper navigation and visual language come from `index.html`. The running product is the React app in `apps/web` and the FastAPI services behind the API gateway.
 
-| | |
-|---|---|
-| App | http://localhost:5173 |
-| API gateway | http://localhost:8080 |
-| Gateway health | http://localhost:8080/health |
-| LLM | local Ollama `gemma3:4b` (no cloud LLM) |
+This repository did not contain an earlier API, UI codebase, or Flyway history. `database/migrations` V1–V18 is the schema: HRMS tables are in `public`, recruitment tables are in `recruitment`, and later domains use their own schemas. **Do not rewrite Flyway V1–V8.**
 
-## Features
+## Run with Docker
 
-- **HRMS** — employees, attendance, leave, skills, organization, approvals, audit
-- **Talent acquisition** — job cards, conversational JD generation with a live preview, talent pool, interviews, human feedback, offers, onboarding
-- **Delivery** — clients, projects, resource search, utilization
-- **AI** — specialist agents, knowledge search, resume parse, match scores (advisory only), local Gemma drafts
-
-Product rules the API enforces:
-
-- A generated job description is a **draft**. Publishing needs an approved workflow and `recruitment.job.publish`.
-- Match scores explain evidence. They do not hire, reject, or advance anyone.
-- Interviews are conducted by people. The agent only prepares questions or a confirmation plan.
-- Resume extraction is a suggestion. It does not overwrite manager-validated proficiency.
-- Resource allocations stay `proposed` until someone with `resource.approve` confirms them.
-
-## Quick start
+From this folder (`prototype/`):
 
 ```bash
-git clone https://github.com/arunbecs5/people-pulse-ai.git
-cd people-pulse-ai
-cp .env.example .env          # Windows: copy .env.example .env
+copy .env.example .env
 docker compose --profile hiring up --build -d
 python database/seed/seed_demo.py
 docker compose exec ollama ollama pull gemma3:4b
 ```
 
-Open http://localhost:5173 and sign in. First image build takes several minutes. The first Gemma JD on CPU can take 1–4 minutes; later drafts are faster while the model stays loaded.
+On macOS or Linux, use `cp .env.example .env` instead of `copy`.
 
-### Compose profiles
+Then open:
 
-Core always starts: Postgres, Redis, Flyway, identity, organization, notifications, audit, API gateway, nginx frontend.
+- App: http://localhost:5173
+- API gateway: http://localhost:8080
+- Gateway health: http://localhost:8080/health
 
-| Profile | Extra services |
-|---|---|
-| `employee` | employee, attendance, leave, skills |
-| `hiring` | recruitment, interview, onboarding, employee, AI orchestration, Ollama |
-| `other` | clients, resources, knowledge, Qdrant, Ollama, AI orchestration |
-| `all` | every domain group |
+Domain APIs are grouped into a few containers instead of one process per module. Core always starts Postgres, Redis, Flyway, **platform-service** (identity, org, notifications, audit), **people-service** (employees, attendance, leave, skills), the API gateway, and the nginx frontend.
 
 ```bash
-docker compose --profile employee up -d
 docker compose --profile hiring up -d
 docker compose --profile other up -d
 docker compose --profile all up -d
 ```
 
-The gateway returns **503** for a path whose service is not running.
+| Profile | Extra containers |
+|---|---|
+| *(none / core)* | postgres, redis, flyway, platform-service, people-service, api-gateway, web |
+| `hiring` | hiring-service, intelligence-service, Ollama |
+| `other` | delivery-service, intelligence-service, Qdrant, Ollama |
+| `all` | hiring + delivery + intelligence + Qdrant + Ollama |
+
+The gateway returns `503` for a path whose service is not running. First build downloads base images and installs Python dependencies in each service image, so it can take several minutes.
+
+Useful commands:
 
 ```bash
 docker compose ps
-docker compose logs -f api-gateway web recruitment-service ai-orchestration-service
+docker compose logs -f api-gateway web platform-service people-service
 docker compose down
 ```
 
-## Default logins
+To keep data but stop containers: `docker compose stop`. To rebuild one service: `docker compose --profile hiring up --build -d web`.
 
-Every demo account uses **`ChangeMeNow!123`**. The sign-in page can fill the form when you click an account.
-
-| Email | Role |
-|---|---|
-| `admin@peoplepulse.local` | Super Admin |
-| `alex.morgan@peoplepulse.demo` | Super Admin |
-| `nisha.rao@peoplepulse.demo` | Admin |
-| `divya.kumar@peoplepulse.demo` | HR |
-| `kavya.menon@peoplepulse.demo` | Recruiter |
-| `arjun.kumar@peoplepulse.demo` | Hiring Manager / Manager |
-| `meera.iyer@peoplepulse.demo` | Manager / Project Manager |
-| `priya.sharma@peoplepulse.demo` | Employee / Interviewer |
-| `karthik.raman@peoplepulse.demo` | Employee |
-| `vikram.nair@peoplepulse.demo` | Employee (on leave) |
-| `ravi.nair@peoplepulse.demo` | Resource Manager |
-
-Change `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `JWT_SECRET`, and `POSTGRES_PASSWORD` in `.env` before sharing a machine. `.env` is not committed.
-
-## Local LLM
-
-Hiring Compose pins `LLM_PROVIDER=ollama` and `OLLAMA_MODEL=gemma3:4b` so a host `LLM_PROVIDER=mock` cannot silently switch drafts back to templates.
+The hiring profile starts Ollama and Compose sets `LLM_PROVIDER=ollama` (a host `LLM_PROVIDER=mock` must not override this). Pull the JD model once:
 
 ```bash
 docker compose --profile hiring up -d ollama
 docker compose exec ollama ollama pull gemma3:4b
-docker compose exec ollama ollama pull nomic-embed-text   # knowledge embeddings; needs profile `other`
 ```
 
-Check what is actually installed: `GET /api/v1/ai/provider`.
+Embeddings for knowledge search also need `nomic-embed-text` and the `other` profile.
 
-JD Generation Agent replies use **Answer / Details / Note**. The preview uses **About the role**, **Key responsibilities**, **Required qualifications**, **Preferred skills**, and **What success looks like**. `LLM_PROVIDER=mock` returns labeled templates only.
+### Default login
 
-## Architecture
+The identity service creates the bootstrap super admin on startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Load the local demo people and module records with:
 
-```text
-Browser (React, HireAI theme)
-  -> API Gateway (JWT passthrough, correlation, rate limit, routing)
-      -> FastAPI domain services (asyncpg, no SQLAlchemy)
-          -> PostgreSQL 16 + Flyway (V1–V18)
-          -> Redis
-          -> local uploads
-AI orchestration -> domain HTTP APIs with the caller's token
-Ollama (optional) -> local generate / embed
-Qdrant (optional) -> knowledge vectors; PostgreSQL remains ACL source of truth
+```bash
+python database/seed/seed_demo.py
 ```
 
-Flyway **V1–V8** are the HRMS baseline and must stay as-is. Later versions add resume intelligence, agents, knowledge, and JD draft tools.
+Every local demo account uses the same password: **`ChangeMeNow!123`**.
 
-## Layout
+| Email | Role | What you should see |
+|---|---|---|
+| `admin@peoplepulse.local` | Super Admin | Every module, including users, agents, integrations, and settings |
+| `alex.morgan@peoplepulse.demo` | Super Admin | Same access, with a named employee profile |
+| `nisha.rao@peoplepulse.demo` | Admin | Administration except role and agent configuration |
+| `divya.kumar@peoplepulse.demo` | HR | People, leave, jobs, candidates, offers, and approvals |
+| `kavya.menon@peoplepulse.demo` | Recruiter | Jobs, candidates, interviews, and AI workspace |
+| `arjun.kumar@peoplepulse.demo` | Hiring Manager / Manager | Team directory, jobs to approve, interviews, and offers |
+| `meera.iyer@peoplepulse.demo` | Manager / Project Manager | Team attendance, leave approvals, clients, and projects |
+| `priya.sharma@peoplepulse.demo` | Employee / Interviewer | Self-service plus assigned interviews |
+| `karthik.raman@peoplepulse.demo` | Employee | Own profile, attendance, leave, and skills |
+| `vikram.nair@peoplepulse.demo` | Employee | Self-service while status is on leave |
+| `ravi.nair@peoplepulse.demo` | Resource Manager | Allocations, utilization, and project staffing |
 
-| Path | What it is |
-|---|---|
-| `apps/web` | React, TypeScript, Vite, Tailwind, Zustand, TanStack Query |
-| `services/*` | Independently runnable FastAPI services |
-| `packages/*` | Auth, RBAC, DB pool, AI helpers, agent contracts |
-| `database/migrations` | Flyway SQL |
-| `database/seed` | Demo people and module data |
-| `docs` | Architecture, RBAC, APIs, workflows |
-| `infrastructure/helm/peoplepulse` | Starting Kubernetes chart |
-| `index.html` | Original HireAI / Xooper visual reference |
-| `docker-compose.yml` | Core + profiles |
+The sign-in page lists these accounts. Click one to fill the form. Navigation is filtered by permissions, so an employee does not see Candidates or Users & RBAC.
+
+`ADMIN_EMAIL` and `ADMIN_PASSWORD` defaults are in `.env.example` and `docker-compose.yml`. Change them and `JWT_SECRET` before using a shared machine. If `ADMIN_PASSWORD` is empty, no bootstrap admin is created. Copy `.env.example` to `.env` to override them.
+
+The gateway is http://localhost:8080. Service OpenAPI is at `/docs` on each process.
+
+Pull a local model before expecting live generation:
+
+```bash
+docker compose exec ollama ollama pull gemma3:4b
+docker compose exec ollama ollama pull nomic-embed-text
+```
+
+`LLM_PROVIDER=mock` returns labeled templates and does not call Ollama. Check `GET /api/v1/ai/provider` for what is actually installed.
+
+JD Generation Agent chat uses **Answer / Details / Note**. The job-description preview uses **About the role**, **Key responsibilities**, **Required qualifications**, **Preferred skills**, and **What success looks like**. The first Gemma draft on CPU can take 1–4 minutes.
 
 ## Tests
 
@@ -135,8 +108,27 @@ pytest
 cd apps/web && npm install && npm test && npm run build
 ```
 
+## Layout
+
+- `apps/web` — React, TypeScript, Vite, Tailwind, Zustand, TanStack Query, React Hook Form, Zod
+- `services/platform-service`, `people-service`, `hiring-service`, `delivery-service`, `intelligence-service` — grouped FastAPI containers
+- `services/*-service` — route modules loaded by those groups
+- `packages/*` — auth, authorization, database access, messaging, AI helpers, agent contracts
+- `database/migrations` — Flyway
+- `docs` — architecture, ownership, schema, RBAC, agents, API, deployment
+- `infrastructure/helm/peoplepulse` — Kubernetes manifests
+
+Read `docs/deployment/local.md` for probes, secrets, and integrations that are adapters rather than live vendors.
+
+## Product rules that the API enforces
+
+- A generated job description is a draft. Publishing requires an approved workflow and `recruitment.job.publish`.
+- Match scores explain evidence and do not hire, reject, or advance anyone.
+- Interview questions are suggestions. People submit feedback and decisions.
+- Employee resume parsing creates suggestions. Confirming them does not replace manager-validated proficiency, and AI-detected years are not a proficiency rating.
+- Resource allocations are created as `proposed` until someone with `resource.approve` confirms them.
+- Agents call domain APIs with the signed-in user's token. They cannot use a stronger identity.
+
 ## Current limits
 
-Email, calendar, payroll, and biometric products are configuration records plus the attendance import API. In-app notifications come from the outbox. OCR and ClamAV run only when those programs are configured. Knowledge search uses full text when the embedding model is absent. Fine-tuning jobs finish as `unsupported`. The Helm chart still needs published images and a database secret.
-
-More detail: [`docs`](./docs), especially [local deployment](./docs/deployment/local.md) and [architecture](./docs/architecture/overview.md).
+Email, calendar, payroll, and biometric products are configuration records plus the attendance import API. In-app notifications are delivered from the outbox. OCR and ClamAV run only when those programs are configured. Knowledge search uses full text when the embedding model is absent, and the response says it is extractive. The Helm chart is a deployable starting point; you still need to publish images and create the database secret.

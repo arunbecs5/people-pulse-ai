@@ -1,13 +1,13 @@
 # Local deployment
 
 1. Copy `.env.example` to `.env` and replace the secrets if the machine is shared.
-2. Start the stack. Core (identity, org, gateway, web) always starts. Add a profile for the domain you are working on:
+2. Start the stack. Core always starts platform-service and people-service (so attendance and leave are available). Add a profile for hiring or delivery:
 
 ```bash
 docker compose --profile hiring up --build
 ```
 
-Other groups: `--profile employee`, `--profile other`, or `--profile all`.
+Other groups: `--profile other`, or `--profile all`.
 
 3. Open `http://localhost:5173`. The API gateway is `http://localhost:8080`.
 4. Load demo people and module records, then sign in:

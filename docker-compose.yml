@@ -19,21 +19,21 @@ x-backend: &backend
     QDRANT_COLLECTION: ${QDRANT_COLLECTION:-peoplepulse_knowledge}
     UPLOAD_DIR: /data/uploads
     GATEWAY_PUBLIC_URL: http://api-gateway:8080
-    IDENTITY_URL: http://identity-service:8000
-    ORGANIZATION_URL: http://organization-service:8000
-    EMPLOYEE_URL: http://employee-service:8000
-    ATTENDANCE_URL: http://attendance-service:8000
-    LEAVE_URL: http://leave-service:8000
-    SKILLS_URL: http://skills-service:8000
-    RECRUITMENT_URL: http://recruitment-service:8000
-    INTERVIEW_URL: http://interview-service:8000
-    ONBOARDING_URL: http://onboarding-service:8000
-    CLIENT_PROJECT_URL: http://client-project-service:8000
-    RESOURCE_URL: http://resource-management-service:8000
-    AI_URL: http://ai-orchestration-service:8000
-    KNOWLEDGE_URL: http://knowledge-service:8000
-    NOTIFICATION_URL: http://notification-service:8000
-    AUDIT_URL: http://audit-service:8000
+    IDENTITY_URL: http://platform-service:8000
+    ORGANIZATION_URL: http://platform-service:8000
+    NOTIFICATION_URL: http://platform-service:8000
+    AUDIT_URL: http://platform-service:8000
+    EMPLOYEE_URL: http://people-service:8000
+    ATTENDANCE_URL: http://people-service:8000
+    LEAVE_URL: http://people-service:8000
+    SKILLS_URL: http://people-service:8000
+    RECRUITMENT_URL: http://hiring-service:8000
+    INTERVIEW_URL: http://hiring-service:8000
+    ONBOARDING_URL: http://hiring-service:8000
+    CLIENT_PROJECT_URL: http://delivery-service:8000
+    RESOURCE_URL: http://delivery-service:8000
+    AI_URL: http://intelligence-service:8000
+    KNOWLEDGE_URL: http://intelligence-service:8000
     CORS_ORIGINS: http://localhost:5173,http://localhost:8080
   volumes:
     - uploads:/data/uploads
@@ -45,17 +45,17 @@ x-backend: &backend
     flyway:
       condition: service_completed_successfully
 
-# Groups (Docker Compose profiles):
-#   core is always started: postgres, redis, flyway, identity, organization,
-#   notification, audit, api-gateway, web
-#   employee — people master data, attendance, leave, skills
-#   hiring   — jobs, candidates, interviews, offers/onboarding, Ollama for JD drafts
-#   other    — delivery, knowledge, embeddings, extra models
+# Domain APIs are grouped into a few containers instead of one process per module:
+#   platform-service     identity, organization, notifications, audit
+#   people-service       employees, attendance, leave, skills
+#   hiring-service       jobs, interviews, offers/onboarding
+#   delivery-service     clients, projects, resources
+#   intelligence-service agents, models, knowledge
+# Core always starts platform + people so attendance/leave do not 503 during hiring work.
 # Start a group: docker compose --profile hiring up -d
 # Full stack:    docker compose --profile all up -d
 
 services:
-  # --- core / platform (always on) ---
   postgres:
     image: pgvector/pgvector:pg16
     environment:
@@ -91,18 +91,13 @@ services:
       postgres:
         condition: service_healthy
 
-  identity-service:
+  platform-service:
     <<: *backend
-    build: { context: ., dockerfile: services/identity-service/Dockerfile }
-  organization-service:
+    build: { context: ., dockerfile: services/platform-service/Dockerfile }
+
+  people-service:
     <<: *backend
-    build: { context: ., dockerfile: services/organization-service/Dockerfile }
-  notification-service:
-    <<: *backend
-    build: { context: ., dockerfile: services/notification-service/Dockerfile }
-  audit-service:
-    <<: *backend
-    build: { context: ., dockerfile: services/audit-service/Dockerfile }
+    build: { context: ., dockerfile: services/people-service/Dockerfile }
 
   api-gateway:
     <<: *backend
@@ -116,13 +111,9 @@ services:
       - "8080:8080"
     depends_on:
       <<: *depends
-      identity-service:
+      platform-service:
         condition: service_started
-      organization-service:
-        condition: service_started
-      notification-service:
-        condition: service_started
-      audit-service:
+      people-service:
         condition: service_started
 
   web:
@@ -134,67 +125,29 @@ services:
     depends_on:
       - api-gateway
 
-  # --- employee ---
-  employee-service:
-    <<: *backend
-    profiles: [employee, hiring, all]
-    build: { context: ., dockerfile: services/employee-service/Dockerfile }
-  attendance-service:
-    <<: *backend
-    profiles: [employee, all]
-    build: { context: ., dockerfile: services/attendance-service/Dockerfile }
-  leave-service:
-    <<: *backend
-    profiles: [employee, all]
-    build: { context: ., dockerfile: services/leave-service/Dockerfile }
-  skills-service:
-    <<: *backend
-    profiles: [employee, all]
-    build: { context: ., dockerfile: services/skills-service/Dockerfile }
-
-  # --- hiring ---
-  recruitment-service:
+  hiring-service:
     <<: *backend
     profiles: [hiring, all]
-    build: { context: ., dockerfile: services/recruitment-service/Dockerfile }
+    build: { context: ., dockerfile: services/hiring-service/Dockerfile }
     depends_on:
       <<: *depends
       ollama:
         condition: service_started
-  interview-service:
-    <<: *backend
-    profiles: [hiring, all]
-    build: { context: ., dockerfile: services/interview-service/Dockerfile }
-  onboarding-service:
-    <<: *backend
-    profiles: [hiring, all]
-    build: { context: ., dockerfile: services/onboarding-service/Dockerfile }
 
-  # --- other (delivery, knowledge, AI) ---
-  client-project-service:
+  delivery-service:
     <<: *backend
     profiles: [other, all]
-    build: { context: ., dockerfile: services/client-project-service/Dockerfile }
-  resource-management-service:
-    <<: *backend
-    profiles: [other, all]
-    build: { context: ., dockerfile: services/resource-management-service/Dockerfile }
-  knowledge-service:
-    <<: *backend
-    profiles: [other, all]
-    build: { context: ., dockerfile: services/knowledge-service/Dockerfile }
-    depends_on:
-      <<: *depends
-      qdrant:
-        condition: service_started
-  ai-orchestration-service:
+    build: { context: ., dockerfile: services/delivery-service/Dockerfile }
+
+  intelligence-service:
     <<: *backend
     profiles: [hiring, other, all]
-    build: { context: ., dockerfile: services/ai-orchestration-service/Dockerfile }
+    build: { context: ., dockerfile: services/intelligence-service/Dockerfile }
     depends_on:
       <<: *depends
       ollama:
         condition: service_started
+
   qdrant:
     image: qdrant/qdrant:v1.12.5
     profiles: [other, all]
@@ -202,6 +155,7 @@ services:
       - "6333:6333"
     volumes:
       - qdrant:/qdrant/storage
+
   ollama:
     image: ollama/ollama:0.40.13
     profiles: [hiring, other, all]
