@@ -1,17 +1,18 @@
 # PeoplePulse
 
-PeoplePulse is a working HRMS, recruitment, resource management, and AI-agent platform. The Xooper navigation and visual language come from `index.html`. The running product is the React app in `apps/web` and the FastAPI services behind the API gateway.
+PeoplePulse is a working HRMS, recruitment, resource management, and AI-agent platform. The HireAI / Xooper navigation and visual language come from `index.html`. The running product is the React app in `apps/web` and the FastAPI services behind the API gateway.
 
-This repository did not contain an earlier API, UI codebase, or Flyway history. `database/migrations` V1–V12 is the baseline: HRMS tables are in `public`, recruitment tables are in `recruitment`, and later domains use their own schemas.
+This repository did not contain an earlier API, UI codebase, or Flyway history. `database/migrations` V1–V18 is the schema: HRMS tables are in `public`, recruitment tables are in `recruitment`, and later domains use their own schemas. **Do not rewrite Flyway V1–V8.**
 
 ## Run with Docker
 
-From the repository root:
+From this folder (`prototype/`):
 
 ```bash
 copy .env.example .env
 docker compose --profile hiring up --build -d
 python database/seed/seed_demo.py
+docker compose exec ollama ollama pull gemma3:4b
 ```
 
 On macOS or Linux, use `cp .env.example .env` instead of `copy`.
@@ -35,7 +36,7 @@ docker compose --profile all up -d
 |---|---|
 | *(none / core)* | postgres, redis, flyway, identity, organization, notification, audit, api-gateway, web |
 | `employee` | employee, attendance, leave, skills |
-| `hiring` | recruitment, interview, onboarding, employee, AI orchestration |
+| `hiring` | recruitment, interview, onboarding, employee, AI orchestration, Ollama |
 | `other` | clients, resources, knowledge, Qdrant, Ollama, AI orchestration |
 | `all` | every domain group |
 
@@ -98,6 +99,8 @@ docker compose exec ollama ollama pull nomic-embed-text
 ```
 
 `LLM_PROVIDER=mock` returns labeled templates and does not call Ollama. Check `GET /api/v1/ai/provider` for what is actually installed.
+
+JD Generation Agent chat uses **Answer / Details / Note**. The job-description preview uses **About the role**, **Key responsibilities**, **Required qualifications**, **Preferred skills**, and **What success looks like**. The first Gemma draft on CPU can take 1–4 minutes.
 
 ## Tests
 
