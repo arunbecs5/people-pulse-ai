@@ -37,7 +37,7 @@ import {
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
-import { type NavItem } from "../lib/rbac";
+import { isNavActive, type NavItem } from "../lib/rbac";
 import { useSession } from "../stores/session";
 import { initials } from "./charts";
 
@@ -128,7 +128,8 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [closedGroups, setClosedGroups] = useState<string[]>(readClosedGroups);
   const compact = collapsed && !mobileOpen;
-  const activeGroup = items.find((item) => (item.path === "/" ? location.pathname === "/" : location.pathname.startsWith(item.path)))?.group;
+  const navPaths = useMemo(() => items.map((item) => item.path), [items]);
+  const activeGroup = items.find((item) => isNavActive(location.pathname, item.path, navPaths))?.group;
 
   useEffect(() => {
     if (activeGroup) {
@@ -188,24 +189,26 @@ export function Sidebar({
               )}
               {compact && <div className="my-2 border-t border-white/10" />}
               {expanded &&
-                links.map((link) => (
-                  <NavLink
-                    key={link.path}
-                    to={link.path}
-                    end={link.path === "/"}
-                    title={compact ? link.label : undefined}
-                    onClick={onCloseMobile}
-                    className={({ isActive }) =>
-                      `flex items-center rounded-xl text-sm transition ${
+                links.map((link) => {
+                  const isActive = isNavActive(location.pathname, link.path, navPaths);
+                  return (
+                    <NavLink
+                      key={link.path}
+                      to={link.path}
+                      end={link.path === "/" || navPaths.some((path) => path !== link.path && path.startsWith(`${link.path}/`))}
+                      title={compact ? link.label : undefined}
+                      onClick={onCloseMobile}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex items-center rounded-xl text-sm transition ${
                         compact ? "justify-center px-0 py-2.5" : "gap-2.5 px-3 py-2"
-                      } ${isActive ? "bg-[#6D5EF6] font-semibold text-white shadow-[0_8px_20px_rgba(109,94,246,.35)]" : "text-white/75 hover:bg-white/10 hover:text-white"}`
-                    }
-                  >
-                    <Icon name={link.icon} />
-                    {!compact && <span className="truncate">{link.label}</span>}
-                    {compact && <span className="sr-only">{link.label}</span>}
-                  </NavLink>
-                ))}
+                      } ${isActive ? "bg-[#6D5EF6] font-semibold text-white shadow-[0_8px_20px_rgba(109,94,246,.35)]" : "text-white/75 hover:bg-white/10 hover:text-white"}`}
+                    >
+                      <Icon name={link.icon} />
+                      {!compact && <span className="truncate">{link.label}</span>}
+                      {compact && <span className="sr-only">{link.label}</span>}
+                    </NavLink>
+                  );
+                })}
             </div>
           );
         })}

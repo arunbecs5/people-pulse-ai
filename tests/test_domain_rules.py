@@ -277,6 +277,64 @@ def test_skip_llm_narration_when_a_tool_already_called_the_model():
     assert skip_llm_narration("leave", ["leave.balances"]) is False
 
 
+def test_list_out_jobs_routes_to_recruitment_jobs_tool():
+    from peoplepulse_ai.agents import classify, compose_reply_text, format_tool_output, select_tools, skip_llm_narration, wants_job_list
+
+    assert wants_job_list("list out jobs") is True
+    assert classify("list out jobs") == "recruitment"
+    assert classify("Show jobs") == "recruitment"
+    assert classify("Help draft a job description from this conversation") == "jd_generation"
+    tools = select_tools(
+        "recruitment",
+        "list out jobs",
+        ["recruitment.pipeline", "recruitment.jobs", "recruitment.match"],
+        ["recruitment.pipeline", "recruitment.jobs", "recruitment.match"],
+    )
+    assert tools == ["recruitment.jobs"]
+    assert skip_llm_narration("recruitment", tools) is True
+    listing = format_tool_output(
+        "recruitment.jobs",
+        {
+            "items": [
+                {"title": "Backend Engineer", "code": "JR-101", "location_text": "Bengaluru", "status": "draft", "openings": 2},
+                {"title": "UI Designer", "code": "JR-102", "location_text": "Hyderabad", "publication_status": "published", "openings": 1},
+            ]
+        },
+    )
+    assert "Backend Engineer" in listing
+    assert "JR-101" in listing
+    assert "Bengaluru" in listing
+    reply = compose_reply_text({"code": "recruitment", "name": "Recruitment Agent"}, "list out jobs", [listing])
+    assert "requisitions" in reply.lower()
+    assert "Backend Engineer" in reply
+    assert "## Details" in reply
+
+
+def test_unmatched_prompts_do_not_dump_directory_and_leave_types():
+    from peoplepulse_ai.agents import classify, compose_reply_text, select_tools
+
+    assert classify("What is the WFH stipend?") == "knowledge"
+    assert classify("hello") == "knowledge"
+    hr_allow = ["employees.lookup", "knowledge.search", "leave.policy"]
+    tools = select_tools("hr", "What is the WFH stipend?", hr_allow, hr_allow)
+    assert "employees.lookup" not in tools
+    assert "leave.policy" not in tools
+    assert tools == ["knowledge.search"]
+    unknown = select_tools("hr", "zzzz unknown prompt", hr_allow, hr_allow)
+    assert unknown == ["knowledge.search"]
+    directory = select_tools("hr", "show employees", hr_allow, hr_allow)
+    assert directory == ["employees.lookup"]
+    reply = compose_reply_text(
+        {"code": "knowledge", "name": "Knowledge Agent"},
+        "What is the WFH stipend?",
+        ["No accessible document contained a match for that question."],
+    )
+    assert "Alex Morgan" not in reply
+    assert "Annual leave" not in reply
+    assert "could not find" in reply.lower() or "no matching" in reply.lower()
+    assert "people in your scope" not in reply.lower()
+
+
 def test_agent_classifier_routes_workspace_prompts():
     from peoplepulse_ai.agents import classify, compose_reply_text, format_tool_output, resolve_agent_code, select_tools
 

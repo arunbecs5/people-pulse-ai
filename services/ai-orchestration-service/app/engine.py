@@ -69,7 +69,7 @@ async def tool_leave_policy(ctx):
 
 async def tool_jobs(ctx):
     _allowed(ctx["principal"], "recruitment.job.read")
-    return await _call(ctx, "GET", "/api/v1/jobs", {"page_size": 10})
+    return await _call(ctx, "GET", "/api/v1/jobs", {"page_size": 20})
 
 
 async def tool_jd_draft(ctx):
@@ -224,7 +224,7 @@ async def build_reply(ctx, agent, settings, model_name: str | None = None) -> tu
             outputs[name] = output
             facts.append(format_tool_output(name, output))
     if not facts:
-        facts.append("This agent has no registered tools that match the question.")
+        facts.append("No matching people, jobs, leave records, or documents were returned for that prompt.")
     plan = None
     if agent["code"] == "leave":
         plan = leave_plan(ctx["message"], outputs.get("leave.policy"))

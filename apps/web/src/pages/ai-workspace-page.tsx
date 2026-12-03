@@ -12,7 +12,7 @@ function suggestedPrompts(roles: string[]) {
     return ["How many leave days do I have?", "Apply leave tomorrow", "Show my attendance this month", "What is the leave policy?"];
   }
   if (roles.includes("recruiter") || roles.includes("hiring_manager")) {
-    return ["Summarize the recruitment pipeline", "Schedule an interview tomorrow at 10:00 for the open application. Technical round with Priya Sharma.", "Show candidates who have interviews scheduled"];
+    return ["List out jobs", "Summarize the recruitment pipeline", "Schedule an interview tomorrow at 10:00 for the open application. Technical round with Priya Sharma.", "Show candidates who have interviews scheduled"];
   }
   if (roles.includes("manager") || roles.includes("resource_manager")) {
     return ["Show pending approvals for my team", "Find available Python developers", "Show skill gaps in my team"];

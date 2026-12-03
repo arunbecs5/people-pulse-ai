@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SIDEBAR_ICON_KEYS } from "../components/sidebar";
-import { can, NAV, visibleNav } from "./rbac";
+import { can, isNavActive, NAV, visibleNav } from "./rbac";
 
 describe("permission navigation", () => {
   it("lets an employee open self-service and hides recruitment", () => {
@@ -34,6 +34,18 @@ describe("permission navigation", () => {
   it("shows the team workspace for managers", () => {
     const user = { roles: ["reporting_manager"], permissions: ["employee.read_self", "employee.read_team"] };
     expect(visibleNav(user).map((item) => item.label)).toContain("My Team");
+  });
+
+  it("highlights interview feedback without also highlighting interviews", () => {
+    const paths = NAV.map((item) => item.path);
+    expect(isNavActive("/interviews/feedback", "/interviews", paths)).toBe(false);
+    expect(isNavActive("/interviews/feedback", "/interviews/feedback", paths)).toBe(true);
+    expect(isNavActive("/interviews", "/interviews", paths)).toBe(true);
+    expect(isNavActive("/interviews", "/interviews/feedback", paths)).toBe(false);
+    expect(isNavActive("/interviews/abc/feedback", "/interviews", paths)).toBe(false);
+    expect(isNavActive("/interviews/abc/feedback", "/interviews/feedback", paths)).toBe(true);
+    expect(isNavActive("/jobs/new", "/jobs", paths)).toBe(true);
+    expect(isNavActive("/agent-runs", "/agents", paths)).toBe(false);
   });
 
   it("assigns a unique icon key to every navigation item", () => {

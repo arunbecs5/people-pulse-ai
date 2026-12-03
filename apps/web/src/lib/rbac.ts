@@ -58,3 +58,15 @@ export function can(user: Pick<SessionUser, "roles" | "permissions"> | null, ...
 export function visibleNav(user: SessionUser | null) {
   return NAV.filter((item) => can(user, ...item.anyOf));
 }
+
+const INTERVIEW_FEEDBACK_DETAIL = /^\/interviews\/[^/]+\/feedback(?:\/|$)/;
+
+export function isNavActive(pathname: string, itemPath: string, allPaths: string[] = NAV.map((item) => item.path)) {
+  if (itemPath === "/") return pathname === "/";
+  if (INTERVIEW_FEEDBACK_DETAIL.test(pathname)) {
+    return itemPath === "/interviews/feedback";
+  }
+  const matches = pathname === itemPath || pathname.startsWith(`${itemPath}/`);
+  if (!matches) return false;
+  return !allPaths.some((other) => other !== itemPath && other.startsWith(`${itemPath}/`) && (pathname === other || pathname.startsWith(`${other}/`)));
+}

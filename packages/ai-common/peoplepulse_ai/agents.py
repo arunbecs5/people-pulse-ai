@@ -16,15 +16,16 @@ INTENTS: list[tuple[tuple[str, ...], str]] = [
     (("regularization", "forgot to check", "missed punch", "missed check"), "attendance"),
     (("leave policy", "leave balance", "time off", "vacation", "pto", "leave request"), "leave"),
     (("attendance", "punch", "missing punch", "check-in", "late mark"), "attendance"),
+    (("list out jobs", "list jobs", "show jobs", "open jobs", "job openings", "job listing", "jobs", "positions"), "recruitment"),
     (("pipeline", "requisition", "open role", "hiring", "candidates", "recruitment"), "recruitment"),
+    (("who is available", "who is free", "available people", "available resource", "available python"), "resource"),
     (("pending approval", "my team", "direct reports", "team inbox"), "manager"),
     (("audit", "who has access", "configuration", "rbac"), "admin"),
     (("policy", "handbook", "what does the", "document"), "knowledge"),
-    (("employee directory", "who is", "org chart"), "hr"),
+    (("employee directory", "org chart", "list employees", "show employees", "list people", "who works"), "hr"),
     (("resume", "parsed"), "employee_resume"),
     (("leave",), "leave"),
     (("skill",), "skill_mapping"),
-    (("employee",), "hr"),
 ]
 
 DEFAULT_TOOLS: dict[str, list[str]] = {
@@ -69,9 +70,13 @@ SKILL_HINTS = (
 
 def classify(message: str) -> str:
     text = (message or "").lower()
+    if wants_job_list(message):
+        return "recruitment"
     for words, code in INTENTS:
         if any(word in text for word in words):
             return code
+    if re.search(r"\bwho is\b", text) and not any(word in text for word in ("available", "free", "on leave")):
+        return "hr"
     return "knowledge"
 
 
@@ -82,6 +87,15 @@ def resolve_agent_code(message: str, agent_code: str | None) -> tuple[str, bool]
     return classify(message), True
 
 
+def wants_job_list(message: str) -> bool:
+    text = (message or "").lower()
+    if any(word in text for word in ("job description", "draft a jd", "write a jd", "generate a jd", "jd for")):
+        return False
+    if re.search(r"\bjobs\b", text):
+        return True
+    return any(phrase in text for phrase in ("list job", "show job", "open job", "job opening", "job listing", "open roles", "open positions"))
+
+
 def extract_skill(message: str) -> str:
     text = (message or "").lower()
     for skill in SKILL_HINTS:
@@ -90,34 +104,82 @@ def extract_skill(message: str) -> str:
     return ""
 
 
+PRIMARY_TOOLS: dict[str, list[str]] = {
+    "knowledge": ["knowledge.search"],
+    "jd_generation": ["recruitment.draft_jd"],
+    "leave": ["leave.balances", "leave.policy"],
+    "attendance": ["attendance.anomalies"],
+    "recruitment": ["recruitment.pipeline"],
+    "interview": ["interviews.list"],
+    "resource": ["resources.search"],
+    "skill_mapping": ["skills.gaps"],
+    "candidate_matching": ["recruitment.match"],
+    "candidate_resume": ["recruitment.pipeline"],
+    "employee_resume": ["skills.profile"],
+    "manager": ["approvals.inbox"],
+    "admin": ["audit.recent"],
+    "hr": ["knowledge.search"],
+}
+
+
+def _has_any(text: str, *hints: str) -> bool:
+    return any(hint in text for hint in hints)
+
+
 def select_tools(code: str, message: str, allowlist: Iterable[str] | None, registered: Iterable[str]) -> list[str]:
-    allow = list(allowlist or [])
+    allow = set(allowlist or [])
     known = set(registered)
-    wanted = list(DEFAULT_TOOLS.get(code, []))
     text = (message or "").lower()
-    extras = []
-    if any(word in text for word in ("policy", "handbook", "what does")) and "knowledge.search" in allow:
-        extras.append("knowledge.search")
-    if any(word in text for word in ("approval", "inbox", "waiting")) and "approvals.inbox" in allow:
-        extras.append("approvals.inbox")
-    if any(word in text for word in ("gap", "skill")) and "skills.gaps" in allow:
-        extras.append("skills.gaps")
-    if extract_skill(message) and "resources.search" in allow:
-        extras.append("resources.search")
-    if any(word in text for word in ("question", "scorecard")) and "interviews.suggest_questions" in allow:
-        extras.append("interviews.suggest_questions")
-    if any(word in text for word in ("schedule", "book an interview", "book a round")):
-        if "recruitment.applications" in allow:
-            extras.append("recruitment.applications")
-        if "interviews.panel" in allow:
-            extras.append("interviews.panel")
-    ordered: list[str] = []
-    for name in wanted + extras:
-        if name in allow and name in known and name not in ordered:
-            ordered.append(name)
-    if not ordered:
-        ordered = [name for name in allow if name in known][:3]
-    return ordered[:4]
+    picked: list[str] = []
+
+    def add(*names: str) -> None:
+        for name in names:
+            if name in allow and name in known and name not in picked:
+                picked.append(name)
+
+    if wants_job_list(message):
+        add("recruitment.jobs")
+        return picked[:4]
+    if _has_any(text, "job description", "draft a jd", "write a jd", "generate a jd"):
+        add("recruitment.draft_jd")
+    if _has_any(text, "pipeline", "hiring stage"):
+        add("recruitment.pipeline")
+    if _has_any(text, "candidate", "application", "match score", "fit score"):
+        add("recruitment.match", "recruitment.applications")
+    if _has_any(text, "job", "requisition", "opening", "open role"):
+        add("recruitment.jobs")
+    if _has_any(text, "directory", "org chart", "list employees", "show employees", "list people", "who works") or (
+        "who is" in text and not _has_any(text, "available", "free")
+    ):
+        add("employees.lookup")
+    if _has_any(text, "leave type", "leave policy", "leave policies", "pto policy"):
+        add("leave.policy")
+    if _has_any(text, "leave balance", "leave days", "how many leave", "time off", "vacation", "pto", "apply leave", "leave request"):
+        add("leave.balances", "leave.policy")
+    if _has_any(text, "attendance", "punch", "regularization", "late mark"):
+        add("attendance.anomalies", "attendance.summary")
+    if _has_any(text, "approval", "inbox", "waiting"):
+        add("approvals.inbox")
+    if _has_any(text, "gap", "skill coverage", "upskill"):
+        add("skills.gaps")
+    if _has_any(text, "my skill", "skill profile"):
+        add("skills.profile")
+    if extract_skill(message) or _has_any(text, "available", "bench", "utilization", "staffing"):
+        add("resources.search", "resources.utilization")
+    if _has_any(text, "interview question", "scorecard"):
+        add("interviews.suggest_questions")
+    if _has_any(text, "interview"):
+        add("interviews.list")
+    if _has_any(text, "schedule", "book an interview", "book a round"):
+        add("recruitment.applications", "interviews.panel")
+    if _has_any(text, "policy", "handbook", "what does", "document"):
+        add("knowledge.search")
+    if _has_any(text, "audit", "who has access", "rbac"):
+        add("audit.recent")
+    if not picked:
+        for name in PRIMARY_TOOLS.get(code, []):
+            add(name)
+    return picked[:4]
 
 
 def as_rows(payload: Any) -> list[dict]:
@@ -211,8 +273,16 @@ def format_tool_output(name: str, output: Any) -> str:
     if name == "recruitment.jobs":
         if not rows:
             return "There are no requisitions in your scope."
-        jobs = [f"{row.get('title') or 'Role'} ({row.get('status') or row.get('publication_status') or 'open'}, {row.get('openings') or 0} openings)" for row in rows]
-        return f"There are {len(rows)} requisitions: {_join(jobs)}."
+        lines = [f"There are {len(rows)} requisitions in your scope."]
+        for row in rows:
+            title = row.get("title") or "Role"
+            code = row.get("code") or ""
+            location = row.get("location_text") or row.get("location") or "location not set"
+            status = row.get("status") or row.get("publication_status") or "open"
+            openings = row.get("openings") or 0
+            label = f"{title} ({code})" if code else title
+            lines.append(f"{label} — {location} · {status} · {openings} openings")
+        return "\n".join(lines)
     if name == "recruitment.pipeline":
         if not rows:
             return "The hiring pipeline has no staged applications yet."
@@ -322,22 +392,47 @@ def skip_llm_narration(agent_code: str, tool_names: Iterable[str] | None = None)
         return True
     if "knowledge.search" in names:
         return True
+    if names == {"recruitment.jobs"}:
+        return True
+    if not names:
+        return True
     return False
+
+
+def is_unanswered_fact(fact: str) -> bool:
+    lower = (fact or "").lower()
+    return any(
+        marker in lower
+        for marker in (
+            "no accessible document",
+            "could not run",
+            "no registered tools that match",
+            "no matching people, jobs, leave records, or documents",
+            "returned no records",
+        )
+    )
 
 
 def compose_reply_text(agent: dict, message: str, facts: list[str]) -> str:
     name = agent.get("name") or "The agent"
     code = str(agent.get("code") or "")
     failed = [fact.strip() for fact in facts if fact and "could not run" in fact]
-    usable = [
-        fact.strip()
-        for fact in facts
-        if fact and "could not run" not in fact and not fact.startswith("No accessible document")
-    ]
-    if not usable:
-        usable = [fact.strip() for fact in facts if fact and "could not run" not in fact]
+    unanswered = [fact.strip() for fact in facts if fact and is_unanswered_fact(fact)]
+    usable = [fact.strip() for fact in facts if fact and not is_unanswered_fact(fact)]
     intro = f"{name} reviewed the live records for your question."
-    if "pipeline" in (message or "").lower() and code == "recruitment":
+    if not usable:
+        intro = "I could not find records that answer that question."
+        details = ["No matching people, jobs, leave records, or documents were returned for that prompt."]
+        if unanswered:
+            details.append(unanswered[0])
+        elif failed:
+            details.append(failed[0])
+        guard = "Ask about jobs, pipeline, leave, attendance, people, or a document in knowledge."
+        bullets = "\n".join(f"- {item}" for item in details)
+        return f"## Answer\n{intro}\n\n## Details\n{bullets}\n\n## Note\n{guard}".strip()
+    if wants_job_list(message) or (code == "recruitment" and "job" in (message or "").lower() and "pipeline" not in (message or "").lower()):
+        intro = "Here are the live requisitions in your scope."
+    elif "pipeline" in (message or "").lower() and code == "recruitment":
         intro = "Here is the live recruitment snapshot."
     elif code == "leave":
         intro = "Here is what I can see about leave."
@@ -349,12 +444,9 @@ def compose_reply_text(agent: dict, message: str, facts: list[str]) -> str:
         intro = "Here is the team view from your scope."
     elif code == "jd_generation":
         intro = "I applied your latest prompt to the job description."
-    if not usable:
-        details = ["I could not load live records for this question with the tools available to this agent."]
-        if failed:
-            details.append(failed[0])
-    else:
-        details = usable
+    details = []
+    for item in usable:
+        details.extend([part.strip(" -") for part in str(item).split("\n") if part.strip()] or [item])
     guard = GUARDRAILS.get(code, "Writes stay on the domain screens.")
     bullets = "\n".join(f"- {item}" for item in details)
     return f"## Answer\n{intro}\n\n## Details\n{bullets}\n\n## Note\n{guard}".strip()
