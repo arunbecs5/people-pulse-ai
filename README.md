@@ -2,8 +2,6 @@
 
 PeoplePulse is a working HRMS, talent-acquisition, resource-management, and AI-agent prototype. Recruiters, HR, managers, and employees use one HireAI-styled web app. Domain APIs stay behind a gateway. Agents use the signed-in user's token and never hire, publish, or allocate on their own.
 
-The runnable codebase is in [`prototype`](./prototype).
-
 | | |
 |---|---|
 | App | http://localhost:5173 |
@@ -30,7 +28,7 @@ Product rules the API enforces:
 
 ```bash
 git clone https://github.com/arunbecs5/people-pulse-ai.git
-cd people-pulse-ai/prototype
+cd people-pulse-ai
 cp .env.example .env          # Windows: copy .env.example .env
 docker compose --profile hiring up --build -d
 python database/seed/seed_demo.py
@@ -115,7 +113,7 @@ Qdrant (optional) -> knowledge vectors; PostgreSQL remains ACL source of truth
 
 Flyway **V1–V8** are the HRMS baseline and must stay as-is. Later versions add resume intelligence, agents, knowledge, and JD draft tools.
 
-## Layout (`prototype/`)
+## Layout
 
 | Path | What it is |
 |---|---|
@@ -131,8 +129,6 @@ Flyway **V1–V8** are the HRMS baseline and must stay as-is. Later versions add
 
 ## Tests
 
-From `prototype/`:
-
 ```bash
 pip install -r requirements.txt
 pytest
@@ -143,4 +139,4 @@ cd apps/web && npm install && npm test && npm run build
 
 Email, calendar, payroll, and biometric products are configuration records plus the attendance import API. In-app notifications come from the outbox. OCR and ClamAV run only when those programs are configured. Knowledge search uses full text when the embedding model is absent. Fine-tuning jobs finish as `unsupported`. The Helm chart still needs published images and a database secret.
 
-More detail: [`prototype/docs`](./prototype/docs), especially [local deployment](./prototype/docs/deployment/local.md) and [architecture](./prototype/docs/architecture/overview.md).
+More detail: [`docs`](./docs), especially [local deployment](./docs/deployment/local.md) and [architecture](./docs/architecture/overview.md).
